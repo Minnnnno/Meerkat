@@ -1,0 +1,1 @@
+Drop .mp4 / .mov test clips in this folder. They appear in the app's "pick from the videos/ folder" list.

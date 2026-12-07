@@ -1,0 +1,15 @@
+# footage of real people stays off GitHub
+videos/*
+!videos/PUT_TEST_VIDEOS_HERE.txt
+uploads/
+runs/
+*.mp4
+*.mov
+*.zones.json
+
+# secrets, environment, downloaded models
+.env
+.venv/
+*.pt
+__pycache__/
+.pytest_cache/
