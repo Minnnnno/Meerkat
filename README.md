@@ -59,13 +59,13 @@ event snapshots under `runs/`.
 ## 5. Tuning tips
 - Normal pats flagged as strikes: raise **Strike speed**, or raise **Sudden stop**.
 - Staged strikes missed: open the wrist-speed chart, see how high the peak was, set Strike speed just below it.
-- Wrong adult/child: fix it in *People and roles*, or change **Child if shorter than...**
+- Wrong adult/child: set the **staff uniform** colour in *People and roles* (or `--staff <ID>`), or fix it in *People and roles*, or change **Child if shorter than...**
 - Fast strikes look blurry: use **Analyse every Nth frame = 1** and model **yolov8s-pose**.
 
 ## 6. How the detection works
 | Type | Rule |
 |---|---|
-| Strike | Adult wrist moving faster than *strike speed*, stopping suddenly at the child. Extra points if the child jolts. |
+| Strike | Wrist faster than *strike speed* after a wind-up, stopping suddenly at the child, and the child jolts (or the swing is very fast). Hand-to-hand contact (high fives) is ignored. |
 | Push | Wrist moving towards the child faster than *push speed*, then the child jolts away. |
 | Yank | Hand on child, wrist moving away faster than *yank speed*, child pulled towards adult. |
 | Shake | Adult touching the child while the child's upper body moves back and forth 2–7 times a second. |

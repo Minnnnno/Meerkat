@@ -80,10 +80,12 @@ def scenario_shake():
 
 
 def scenario_child_child():
-    # two children, one swinging fast at the other; the only adult is far away
+    # one child swings hard at another, who jolts away; the only adult is far away
     def fn(k, t):
-        rw = (700 + (60 if k % 4 < 2 else 0), 380)
-        return [person(1, 100, 300, 400), person(3, 650, 400, 200, rw=rw), person(2, 760, 400, 200)]
+        f = min(max(k - 19, 0), 3) / 3
+        rw = (590 + f * 130, 330)
+        cx = 760 + min(max(k - 22, 0), 3) * 30
+        return [person(1, 100, 300, 400), person(3, 650, 400, 200, rw=rw), person(2, cx, 400, 200)]
     return make(45, fn)
 
 
@@ -170,6 +172,12 @@ def test_standing_on_table_flagged():
     assert [(e["type"], e["actor"], e["target"]) for e in r["events"]] == [("climb", 2, None)], r["events"]
 
 
+def test_two_climbers_get_separate_events():
+    raw = make(45, lambda k, t: [person(1, 100, 300, 400), person(2, 430, 330, 200), person(3, 580, 330, 200)])
+    events = analyze(raw, {**DEFAULTS, "child_child": 0}, zones=TABLE)["events"]
+    assert sorted(e["actor"] for e in events) == [2, 3], events
+
+
 def test_standing_on_floor_near_table_not_flagged():
     r = analyze(scenario_child_at_height(450), dict(DEFAULTS), zones=TABLE)   # feet y 546: floor
     assert r["events"] == [], r["events"]
@@ -177,6 +185,64 @@ def test_standing_on_floor_near_table_not_flagged():
 
 def test_no_marked_table_no_climb():
     assert run(scenario_child_at_height(330))["events"] == []
+
+
+def swing(jolt, child_hand=None, start=(300, 250), samples=3):
+    """Adult wrist swings from start to the child in `samples` steps and stops."""
+    def fn(k, t):
+        f = min(max(k - 19, 0), samples) / samples
+        rw = (start[0] + f * (475 - start[0]), start[1] + f * (340 - start[1]))
+        child = person(2, 520 + min(max(k - 19 - samples, 0), 3) * jolt, 400, 200, lw=child_hand)
+        return [person(1, **ADULT, rw=rw), child]
+    return make(45, fn)
+
+
+def strikes(raw):
+    return [e for e in run(raw)["events"] if e["type"] == "strike"]
+
+
+def test_swing_with_jolt_flagged():
+    assert run(swing(jolt=20))["events"]
+
+
+def test_high_five_not_flagged():
+    # same swing and jolt, but the child's hand comes up to meet it
+    assert run(swing(jolt=20, child_hand=(478, 342)))["events"] == []
+
+
+def test_short_pat_not_flagged():
+    # just as fast, but only 0.7 shoulder widths of wind-up
+    assert not strikes(swing(jolt=20, start=(420, 300), samples=1))
+
+
+def test_very_fast_swing_flagged_without_reaction():
+    assert strikes(swing(jolt=0, start=(75, 200)))
+
+
+def test_swing_without_reaction_not_flagged():
+    assert not strikes(swing(jolt=0))
+
+
+def coloured(raw, colours):
+    for f in raw["frames"]:
+        for p in f["people"]:
+            p["col"] = colours[p["id"]]
+    return raw
+
+
+NAVY, WHITE = [60, 130, 110], [200, 128, 130]
+
+
+def test_staff_colour_overrides_height():
+    # same height, so the height rule would call both adults
+    raw = coloured(make(45, lambda k, t: [person(1, 100, 300, 400), person(2, 500, 300, 400)]), {1: NAVY, 2: WHITE})
+    roles = analyze(raw, dict(DEFAULTS), staff=[NAVY])["roles"]
+    assert (roles["1"]["role"], roles["2"]["role"]) == ("adult", "child"), roles
+
+
+def test_staff_colour_works_with_no_staff_in_view():
+    raw = coloured(make(45, lambda k, t: [person(1, 100, 300, 400)]), {1: WHITE})
+    assert analyze(raw, dict(DEFAULTS), staff=[NAVY])["roles"]["1"]["role"] == "child"
 
 
 if __name__ == "__main__":

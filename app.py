@@ -9,7 +9,7 @@ import streamlit as st
 
 from safecradle.analyze import analyze
 from safecradle.config import DEFAULTS
-from safecradle.pipeline import get_raw, load_zones, run_dir, save_zones
+from safecradle.pipeline import clear_staff, get_raw, load_staff, load_zones, run_dir, save_staff_from, save_zones
 from safecradle.render import render
 
 st.set_page_config(page_title="SafeCradle", layout="wide")
@@ -105,7 +105,7 @@ if go or redo:
         out = run_dir(ss.video, cfg)
         ss.raw = get_raw(ss.video, cfg, out, lambda f, m: bar.progress(min(f, 1.0), m))
         zones = load_zones(ss.video)
-        ss.result = analyze(ss.raw, cfg, ss.overrides, zones)
+        ss.result = analyze(ss.raw, cfg, ss.overrides, zones, load_staff())
         ss.result["zones"] = zones
         render(ss.video, ss.raw, ss.result, cfg, out, lambda f, m: bar.progress(min(f, 1.0), m))
         (out / "result.json").write_text(json.dumps({"config": cfg, **ss.result}))
@@ -191,6 +191,20 @@ with st.expander("Tuning: wrist speed (use this to set the strike speed)"):
 
 # ------------------------------------------------------------ roles
 with st.expander("People and roles (fix adult/child mistakes here)", expanded=bool(res["notes"])):
+    st.markdown("**Staff uniform** (recommended): pick one staff member. People in that shirt colour are "
+                "adults, everyone else is a child. Applies to every video from this camera.")
+    s_a, s_b, s_c = st.columns([3, 2, 2])
+    sid = s_a.selectbox("Which ID is staff?", sorted(roles, key=int), key="staff_id")
+    if s_b.button("Use this shirt colour"):
+        if save_staff_from(ss.raw, rcfg, sid):
+            st.info("Staff colour saved. Press **Re-run detection** at the top.")
+        else:
+            st.error("That person's shirt was never clearly visible. Pick someone else.")
+    if s_c.button("Clear staff colour", disabled=not load_staff()):
+        clear_staff()
+        st.info("Cleared. Press **Re-run detection** at the top.")
+    st.caption("Staff colour is set." if load_staff() else "No staff colour set: roles are guessed from height.")
+    st.divider()
     new = {}
     for tid, r in sorted(roles.items(), key=lambda kv: int(kv[0])):
         c_a, c_b = st.columns([3, 2])

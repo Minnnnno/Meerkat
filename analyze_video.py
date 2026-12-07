@@ -7,7 +7,7 @@ import argparse
 import json
 
 from safecradle.config import DEFAULTS
-from safecradle.pipeline import run, save_zones
+from safecradle.pipeline import clear_staff, run, save_zones
 
 
 def main():
@@ -19,6 +19,8 @@ def main():
     ap.add_argument("--adult", type=int, nargs="*", default=[], help="track IDs to force as adult")
     ap.add_argument("--zone", nargs=4, type=float, action="append", metavar=("X1", "Y1", "X2", "Y2"),
                     help="table top etc. as fractions of the frame (0-1); repeatable, saved for this video")
+    ap.add_argument("--staff", type=int, help="track ID of a staff member: their shirt colour = adult, others = child")
+    ap.add_argument("--clear-staff", action="store_true", help="forget the staff colour, judge by height again")
     ap.add_argument("--no-draw", action="store_true")
     a = ap.parse_args()
     cfg = {k: getattr(a, k) for k in DEFAULTS}
@@ -27,10 +29,13 @@ def main():
     if a.zone:
         save_zones(a.video, a.zone)
 
+    if a.clear_staff:
+        clear_staff()
+
     def prog(frac, msg):
         print(f"\r{msg} ({frac:.0%})   ", end="", flush=True)
 
-    out, raw, res = run(a.video, cfg, overrides, progress=prog, draw=not a.no_draw)
+    out, raw, res = run(a.video, cfg, overrides, progress=prog, draw=not a.no_draw, staff_id=a.staff)
     print("\n\nPeople found:")
     for tid, r in res["roles"].items():
         flag = " (manual)" if r["overridden"] else ""

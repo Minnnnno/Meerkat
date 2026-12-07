@@ -4,11 +4,12 @@ import hashlib
 import json
 from pathlib import Path
 
-from .analyze import analyze
+from .analyze import analyze, build_tracks
 from .config import DEFAULTS
-from .extract import extract
+from .extract import add_colours, extract
 from .render import render
 
+STAFF_FILE = Path("staff_colour.json")   # one uniform colour list per camera setup
 EXTRACT_KEYS = ("model", "conf", "imgsz", "frame_stride", "max_seconds")
 
 
@@ -31,8 +32,16 @@ def run_dir(video_path, cfg, root="runs"):
 def get_raw(video_path, cfg, out_dir, progress=None):
     """Pose tracking is slow, so it is cached per video + model settings."""
     p = Path(out_dir) / "raw.json"
+    raw = None
     if p.exists():
-        return json.loads(p.read_text())
+        try:
+            raw = json.loads(p.read_text())
+        except ValueError:
+            pass                          # damaged or half-written cache: rebuild it
+    if raw is not None:
+        if not raw.get("has_colour"):
+            p.write_text(json.dumps(add_colours(video_path, raw)))
+        return raw
     raw = extract(video_path, cfg, progress)
     p.write_text(json.dumps(raw))
     return raw
@@ -52,12 +61,30 @@ def save_zones(video_path, zones):
     zones_path(video_path).write_text(json.dumps(zones))
 
 
-def run(video_path, cfg=None, overrides=None, root="runs", progress=None, draw=True):
+def load_staff():
+    return json.loads(STAFF_FILE.read_text()) if STAFF_FILE.exists() else []
+
+
+def save_staff_from(raw, cfg, track_id):
+    """Remember this person's shirt colour as the staff uniform. False if the shirt was never visible."""
+    col = build_tracks(raw, cfg)[1].get(int(track_id), {}).get("col")
+    if col:
+        STAFF_FILE.write_text(json.dumps([col]))
+    return bool(col)
+
+
+def clear_staff():
+    STAFF_FILE.unlink(missing_ok=True)
+
+
+def run(video_path, cfg=None, overrides=None, root="runs", progress=None, draw=True, staff_id=None):
     cfg = {**DEFAULTS, **(cfg or {})}
     out = run_dir(video_path, cfg, root)
     raw = get_raw(video_path, cfg, out, progress)
     zones = load_zones(video_path)
-    result = analyze(raw, cfg, overrides, zones)
+    if staff_id is not None and not save_staff_from(raw, cfg, staff_id):
+        raise SystemExit(f"Could not see a shirt for ID {staff_id}")
+    result = analyze(raw, cfg, overrides, zones, load_staff())
     result["zones"] = zones
     if draw:
         render(video_path, raw, result, cfg, out, progress)

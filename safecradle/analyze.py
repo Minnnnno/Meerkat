@@ -57,13 +57,16 @@ def build_tracks(raw, cfg):
         for p in f["people"]:
             tid = p["id"]
             if tid not in tracks:
-                tracks[tid] = {"kp": np.full((K, 17, 2), np.nan), "box": np.full((K, 4), np.nan)}
+                tracks[tid] = {"kp": np.full((K, 17, 2), np.nan), "box": np.full((K, 4), np.nan), "cols": []}
+            if p.get("col"):
+                tracks[tid]["cols"].append(p["col"])
             kp = np.asarray(p["kp"], float)
             xy = kp[:, :2].copy()
             xy[kp[:, 2] < cfg["kp_conf"]] = np.nan
             tracks[tid]["kp"][k] = xy
             tracks[tid]["box"][k] = p["box"]
     for tr in tracks.values():
+        tr["col"] = np.median(tr["cols"], axis=0).tolist() if tr["cols"] else None
         if cfg.get("smooth"):
             tr["kp"] = _smooth(tr["kp"])  # off by default: it averages away fast shakes
         tr["present"] = ~np.isnan(tr["box"][:, 0])
@@ -80,7 +83,13 @@ def build_tracks(raw, cfg):
     return t, tracks
 
 
-def assign_roles(tracks, cfg, overrides=None):
+def colour_distance(a, b):
+    """Lab colour difference, with brightness counted half so shadows matter less."""
+    d = np.subtract(a, b, dtype=float)
+    return float(np.sqrt((0.5 * d[0]) ** 2 + d[1] ** 2 + d[2] ** 2))
+
+
+def assign_roles(tracks, cfg, overrides=None, staff=None):
     overrides = overrides or {}
     valid = {k: v for k, v in tracks.items() if v["seconds"] >= cfg["min_track_seconds"]}
     ref = max((v["height"] for v in valid.values()), default=1.0)
@@ -88,7 +97,10 @@ def assign_roles(tracks, cfg, overrides=None):
     for tid, tr in tracks.items():
         if tid not in valid:
             role = "ignored"
-        else:
+        elif staff and tr.get("col"):                      # staff uniform set: colour decides
+            near = min(colour_distance(tr["col"], s) for s in staff)
+            role = "adult" if near <= cfg["staff_colour_tol"] else "child"
+        else:                                              # otherwise (or shirt hidden): height
             role = "child" if tr["height"] < cfg["child_ratio"] * ref else "adult"
         auto = role
         if str(tid) in overrides or tid in overrides:
@@ -113,17 +125,37 @@ def _on_surface(tr, zones, info):
     return on
 
 
+def _hand_to_hand(wrist, child, k, sw, c_after, cfg):
+    """High five or hand game: the child's hand meets the moving hand and the child isn't thrown."""
+    hands = child["kp"][k:k + 3][:, list(WRISTS)]
+    gaps = np.linalg.norm(hands - wrist[k:k + 3][:, None], axis=2) / sw
+    return bool(np.any(gaps <= cfg["hand_meet"])) and c_after < 2 * cfg["disp_speed"]
+
+
+def _real_strike(wrist, child, k, speed, sw, c_after, n_wind, cfg):
+    """Separate a swing from a pat, a high five or a tracking jump."""
+    before = np.linalg.norm(wrist[max(0, k - n_wind):k] - wrist[k], axis=1)
+    if not np.any(before >= cfg["strike_travel"] * sw):          # no wind-up: pat or fidget
+        return False
+    if _hand_to_hand(wrist, child, k, sw, c_after, cfg):
+        return False
+    if c_after >= cfg["disp_speed"]:
+        return True
+    return cfg["hard_speed"] <= speed <= cfg["glitch_speed"]
+
+
 # ---------------------------------------------------------------- scoring
-def analyze(raw, cfg, overrides=None, zones=None):
+def analyze(raw, cfg, overrides=None, zones=None, staff=None):
     t, tracks = build_tracks(raw, cfg)
     K = len(t)
-    roles = assign_roles(tracks, cfg, overrides)
+    roles = assign_roles(tracks, cfg, overrides, staff)
     adults = [i for i, r in roles.items() if r["role"] == "adult"]
     children = [i for i, r in roles.items() if r["role"] == "child"]
 
     dt = float(np.median(np.diff(t))) if K > 1 else 1 / 15
     n_stop = max(1, math.ceil(cfg["stop_window"] / dt))
     n_disp = max(1, math.ceil(cfg["disp_window"] / dt))
+    n_wind = max(1, math.ceil(cfg["wind_window"] / dt))
     n_shake = max(4, math.ceil(cfg["shake_window"] / dt))
 
     risk = np.zeros(K)
@@ -189,14 +221,16 @@ def analyze(raw, cfg, overrides=None, zones=None):
                     if s >= cfg["strike_speed"]:
                         after = wspd[w][k + 1:k + 1 + n_stop]
                         after = after[~np.isnan(after)]
-                        if len(after) and after.min() <= s * (1 - cfg["stop_drop"]):
+                        if len(after) and after.min() <= s * (1 - cfg["stop_drop"]) \
+                                and _real_strike(wpos[w], C, k, s, sw, c_after, n_wind, cfg):
                             sc = 50 + 30 * np.clip((s - cfg["strike_speed"]) / cfg["strike_speed"], 0, 1)
                             if c_after >= cfg["disp_speed"]:
                                 sc += 20
                             bump(k, sc, "strike", a, c)
 
                     # Push: wrist moving towards child, child then moves away fast
-                    if v_dir >= cfg["push_speed"] and c_after >= cfg["disp_speed"] and c_dir > 0:
+                    if v_dir >= cfg["push_speed"] and c_after >= cfg["disp_speed"] and c_dir > 0 \
+                            and not _hand_to_hand(wpos[w], C, k, sw, c_after, cfg):
                         sc = 55 + 25 * np.clip(c_after / cfg["disp_speed"] - 1, 0, 1) \
                             + 20 * np.clip(v_dir / cfg["push_speed"] - 1, 0, 1)
                         bump(k, sc, "push", a, c)
@@ -237,17 +271,21 @@ def analyze(raw, cfg, overrides=None, zones=None):
     c_type = [""] * K
     c_pair = [None] * K
     n_climb = max(1, math.ceil(cfg["climb_seconds"] / dt))
+    climb_events = []                           # one set per person, so climbers don't hide each other
     for p, r in roles.items():
         if not zones or r["role"] == "ignored":
             continue
         on = _on_surface(tracks[p], zones, raw["video"])
+        mine = np.zeros(K)
         for k in range(n_climb - 1, K):
             win = slice(k - n_climb + 1, k + 1)
             if on[k] and on[win].mean() >= 0.8:
                 for j in np.arange(win.start, win.stop)[on[win]]:
-                    c_risk[j], c_type[j], c_pair[j] = 75.0, "climb", (int(p), None)
+                    mine[j] = c_risk[j] = 75.0
+                    c_type[j], c_pair[j] = "climb", (int(p), None)
+        climb_events += _events(t, mine, ["climb"] * K, [(int(p), None)] * K, raw, cfg)
 
-    events = _events(t, risk, rtype, rpair, raw, cfg) + _events(t, c_risk, c_type, c_pair, raw, cfg)
+    events = _events(t, risk, rtype, rpair, raw, cfg) + climb_events
     events.sort(key=lambda e: e["start"])
     for n, e in enumerate(events, 1):
         e["id"] = n

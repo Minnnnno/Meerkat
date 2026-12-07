@@ -4,7 +4,7 @@ DEFAULTS = {
     # --- Pose model ---
     "model": "yolov8n-pose.pt",   # yolov8s-pose.pt is more accurate but slower
     "conf": 0.35,                  # person detection confidence
-    "imgsz": 640,
+    "imgsz": 960,                  # 640 misses small or distant people (e.g. someone up on a table)
     "frame_stride": 2,             # analyse every Nth frame (2 = half the frames)
     "max_seconds": 300,            # stop after this much video (keeps tests quick)
     "kp_conf": 0.3,                # ignore keypoints below this confidence
@@ -12,6 +12,7 @@ DEFAULTS = {
 
     # --- Adult / child roles ---
     "child_ratio": 0.75,           # track is a CHILD if its height < 75% of the tallest person
+    "staff_colour_tol": 30.0,      # if a staff uniform colour is set: how close a shirt must be to count as staff
     "min_track_seconds": 0.5,      # ignore tracks shorter than this (flicker)
 
     # --- Interaction ---
@@ -21,6 +22,12 @@ DEFAULTS = {
     "strike_speed": 8.0,           # wrist speed in shoulder-widths per second
     "stop_window": 0.3,            # seconds after the peak to look for a sudden stop
     "stop_drop": 0.6,              # speed must fall by 60% within stop_window
+
+    "strike_travel": 1.5,          # wind-up: hand must travel this many shoulder widths first (filters pats)
+    "wind_window": 0.4,            # seconds before the peak in which that travel is measured
+    "hard_speed": 20.0,            # this fast counts even if the child is not seen to jolt
+    "glitch_speed": 30.0,          # without a jolt, faster than this is treated as a tracking jump
+    "hand_meet": 0.5,              # hands this close (shoulder widths) at the stop = high five / hand game
 
     # --- Push / yank (slower than a strike; confirmed by the child being jolted) ---
     "push_speed": 4.0,             # wrist speed towards the child, shoulder-widths per second

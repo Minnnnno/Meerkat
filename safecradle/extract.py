@@ -21,6 +21,39 @@ def video_info(path):
     return {"fps": fps, "frames": n, "width": w, "height": h}
 
 
+def torso_colour(frame, kp, kp_conf=0.3):
+    """Median shirt colour (OpenCV Lab) between shoulders and hips, or None if hidden."""
+    kp = np.asarray(kp, float)
+    if (kp[[5, 6], 2] < kp_conf).any():
+        return None
+    sh = kp[[5, 6], :2]
+    width = np.linalg.norm(sh[0] - sh[1])
+    hips = kp[[11, 12], :2] if (kp[[11, 12], 2] >= kp_conf).all() else sh + [0, 1.2 * width]
+    quad = np.array([sh[0], sh[1], hips[1], hips[0]])
+    quad = quad.mean(0) + 0.7 * (quad - quad.mean(0))          # stay inside the shirt
+    x1, y1 = np.maximum(quad.min(0).astype(int), 0)
+    x2, y2 = np.minimum(quad.max(0).astype(int) + 1, [frame.shape[1], frame.shape[0]])
+    if x2 - x1 < 3 or y2 - y1 < 3:
+        return None
+    lab = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2LAB).reshape(-1, 3)
+    return [int(v) for v in np.median(lab, axis=0)]
+
+
+def add_colours(path, raw):
+    """Fill in shirt colours for pose results cached before colours were stored."""
+    wanted = {f["i"]: f for f in raw["frames"]}
+    cap = cv2.VideoCapture(str(path))
+    for idx in range(max(wanted, default=-1) + 1):
+        ok, frame = cap.read()
+        if not ok:
+            break
+        for p in wanted.get(idx, {}).get("people", []):
+            p["col"] = torso_colour(frame, p["kp"])
+    cap.release()
+    raw["has_colour"] = True
+    return raw
+
+
 def extract(path, cfg, progress=None):
     """Run pose + tracking. progress(fraction, message) is called as it goes."""
     from ultralytics import YOLO  # imported here so tests run without ultralytics
@@ -55,6 +88,7 @@ def extract(path, cfg, progress=None):
                         "id": int(ids[j]),
                         "box": [round(float(v), 1) for v in boxes[j]],
                         "kp": np.round(kps[j], 2).tolist(),
+                        "col": torso_colour(frame, kps[j]),
                     })
             frames.append({"i": idx, "t": round(idx / info["fps"], 4), "people": people})
             if progress and total:
@@ -63,4 +97,4 @@ def extract(path, cfg, progress=None):
     cap.release()
     if progress:
         progress(1.0, "Pose tracking done")
-    return {"video": info, "stride": stride, "frames": frames}
+    return {"video": info, "stride": stride, "frames": frames, "has_colour": True}
