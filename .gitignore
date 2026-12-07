@@ -13,3 +13,6 @@ runs/
 *.pt
 __pycache__/
 .pytest_cache/
+
+# classroom snapshots and named zones (drawn on real camera views)
+rooms/

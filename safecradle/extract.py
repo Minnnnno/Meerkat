@@ -4,7 +4,8 @@ Output is a plain dict so it can be saved as JSON and re-analysed instantly
 with different thresholds, without running the model again.
 """
 import cv2
-import numpy as np
+
+from .live import detect_people
 
 
 def video_info(path):
@@ -39,23 +40,7 @@ def extract(path, cfg, progress=None):
         if not ok or idx >= max_frames:
             break
         if idx % stride == 0:
-            res = model.track(
-                frame, persist=True, tracker="bytetrack.yaml", conf=cfg["conf"],
-                imgsz=cfg["imgsz"], classes=[0], verbose=False,
-            )[0]
-            people = []
-            if res.boxes is not None and len(res.boxes) and res.keypoints is not None:
-                boxes = res.boxes.xyxy.cpu().numpy()
-                ids = res.boxes.id.cpu().numpy().astype(int) if res.boxes.id is not None else None
-                kps = res.keypoints.data.cpu().numpy()  # (n, 17, 3)
-                for j in range(len(boxes)):
-                    if ids is None:
-                        continue  # tracker not yet confirmed this person
-                    people.append({
-                        "id": int(ids[j]),
-                        "box": [round(float(v), 1) for v in boxes[j]],
-                        "kp": np.round(kps[j], 2).tolist(),
-                    })
+            people = detect_people(model, frame, cfg)
             frames.append({"i": idx, "t": round(idx / info["fps"], 4), "people": people})
             if progress and total:
                 progress(min(idx / total, 1.0), f"Pose tracking frame {idx}/{total}")

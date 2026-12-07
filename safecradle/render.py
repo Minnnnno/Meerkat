@@ -3,10 +3,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .rooms import zone_points
+
 EDGES = [(5, 7), (7, 9), (6, 8), (8, 10), (5, 6), (5, 11), (6, 12), (11, 12),
          (11, 13), (13, 15), (12, 14), (14, 16), (0, 5), (0, 6)]
-COL = {"adult": (235, 150, 40), "child": (40, 170, 255), "ignored": (150, 150, 150)}  # BGR
+COL = {"adult": (235, 150, 40), "child": (40, 170, 255), "ignored": (150, 150, 150),
+       "unknown": (150, 150, 150)}  # BGR
 RED = (50, 50, 235)
+ZONE_COL = (230, 220, 60)   # BGR cyan: named room zones
 LABEL = {"strike": "possible strike", "push": "possible push", "yank": "possible yank/drag",
          "shake": "possible shake", "climb": "possible climbing on furniture"}
 
@@ -28,6 +32,53 @@ def _risk_color(r, thr):
     if r >= thr * 0.6:
         return (40, 190, 250)
     return (90, 190, 90)
+
+
+def draw_room_zones(img, zones, W, H, top=0, active=()):
+    """Teacher's named zones: thin cyan outline + name. Zones named in `active` get a light fill."""
+    polys = [(z, np.array([[x * W, y * H] for x, y in zone_points(z)], np.int32)) for z in zones]
+    if active:
+        tint = img.copy()
+        for z, pts in polys:
+            if z["name"] in active:
+                cv2.fillPoly(tint, [pts], ZONE_COL, cv2.LINE_AA)
+        cv2.addWeighted(tint, 0.18, img, 0.82, 0, dst=img)
+    for z, pts in polys:
+        cv2.polylines(img, [pts], True, ZONE_COL, 2 if z["name"] in active else 1, cv2.LINE_AA)
+        x, y = min(pts.tolist(), key=lambda p: (p[1], p[0]))   # label on the top-most corner
+        (tw, th), _ = cv2.getTextSize(z["name"], cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
+        x = min(max(x, 0), max(W - tw - 6, 0))
+        ty = max(y, top + th + 4)   # clear of any bar along the top
+        cv2.rectangle(img, (x, ty - th - 4), (x + tw + 6, ty + 2), (40, 40, 40), -1)
+        cv2.putText(img, z["name"], (x + 3, ty - 1), cv2.FONT_HERSHEY_SIMPLEX, 0.45, ZONE_COL, 1, cv2.LINE_AA)
+
+
+def draw_person(img, p, col, label, scale, kp_conf, min_y=14):
+    kp = np.asarray(p["kp"], float)
+    pts = kp[:, :2] * scale
+    for a, b in EDGES:
+        if kp[a, 2] > kp_conf and kp[b, 2] > kp_conf:
+            cv2.line(img, tuple(map(int, pts[a])), tuple(map(int, pts[b])), col, 2, cv2.LINE_AA)
+    for j in range(17):
+        if kp[j, 2] > kp_conf:
+            cv2.circle(img, tuple(map(int, pts[j])), 3, col, -1, cv2.LINE_AA)
+    x1, y1, x2, y2 = [int(v * scale) for v in p["box"]]
+    cv2.rectangle(img, (x1, y1), (x2, y2), col, 1)
+    cv2.putText(img, label, (x1, max(y1 - 6, min_y)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 2, cv2.LINE_AA)
+
+
+def draw_live(frame, people, room_zones, cfg):
+    """One live frame: zones (occupied ones lightly filled), each person with role and zone."""
+    h, w = frame.shape[:2]
+    scale = min(1.0, cfg["render_width"] / max(w, 1))
+    W, H = int(w * scale), int(h * scale)
+    img = cv2.resize(frame, (W, H)) if scale != 1.0 else frame.copy()
+    draw_room_zones(img, room_zones, W, H, active={p["zone"] for p in people if p["zone"]})
+    for p in people:
+        where = p["zone"] or "outside zones"
+        draw_person(img, p, COL.get(p["role"], COL["ignored"]),
+                    f"{('person' if p['role'] == 'unknown' else p['role']).upper()} {p['id']} - {where}", scale, cfg["kp_conf"])
+    return img
 
 
 def render(video_path, raw, result, cfg, out_dir, progress=None):
@@ -63,21 +114,11 @@ def render(video_path, raw, result, cfg, out_dir, progress=None):
             img = cv2.resize(frame, (W, H)) if scale != 1.0 else frame.copy()
             for z in result.get("zones", []):
                 cv2.rectangle(img, (int(z[0] * W), int(z[1] * H)), (int(z[2] * W), int(z[3] * H)), (0, 215, 255), 2)
+            draw_room_zones(img, result.get("room_zones", []), W, H, top=44)
             for p in f["people"]:
                 role = roles.get(str(p["id"]), {}).get("role", "ignored")
                 col = RED if p["id"] in flagged[k] else COL.get(role, COL["ignored"])
-                kp = np.asarray(p["kp"], float)
-                pts = kp[:, :2] * scale
-                for a, b in EDGES:
-                    if kp[a, 2] > cfg["kp_conf"] and kp[b, 2] > cfg["kp_conf"]:
-                        cv2.line(img, tuple(map(int, pts[a])), tuple(map(int, pts[b])), col, 2, cv2.LINE_AA)
-                for j in range(17):
-                    if kp[j, 2] > cfg["kp_conf"]:
-                        cv2.circle(img, tuple(map(int, pts[j])), 3, col, -1, cv2.LINE_AA)
-                x1, y1, x2, y2 = [int(v * scale) for v in p["box"]]
-                cv2.rectangle(img, (x1, y1), (x2, y2), col, 1)
-                cv2.putText(img, f"{role.upper()} {p['id']}", (x1, max(y1 - 6, 50)),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 2, cv2.LINE_AA)
+                draw_person(img, p, col, f"{role.upper()} {p['id']}", scale, cfg["kp_conf"], min_y=50)
             # risk bar
             r = result["risk"][k]
             cv2.rectangle(img, (0, 0), (W, 40), (30, 30, 30), -1)
@@ -87,6 +128,9 @@ def render(video_path, raw, result, cfg, out_dir, progress=None):
                 a, c = result["pair"][k]
                 who = " -> ".join(f"{roles[str(i)]['role']} {i}" for i in (a, c) if i is not None)
                 txt += f"  {LABEL.get(result['type'][k], result['type'][k])}  ({who})"
+                zone = (result.get("zone") or [None] * (k + 1))[k]
+                if zone:
+                    txt += f"  in {zone}"
             if r >= thr:
                 txt += "  REVIEW"
             cv2.putText(img, txt, (10, 27), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)

@@ -179,6 +179,41 @@ def test_no_marked_table_no_climb():
     assert run(scenario_child_at_height(330))["events"] == []
 
 
+# ---------------------------------------------------------------- named room zones
+# child's feet: x 512..610 px of 1280 (0.40..0.48), y 496 px of 720 (0.69)
+READING = {"id": "z1", "name": "Reading corner", "rect": [0.35, 0.60, 0.55, 0.75]}
+DOOR = {"id": "z2", "name": "Main door", "rect": [0.0, 0.0, 0.2, 0.3]}
+WHOLE = {"id": "z3", "name": "Whole room", "rect": [0.0, 0.0, 1.0, 1.0]}
+
+
+def test_event_reports_named_zone():
+    r = analyze(scenario_strike(), dict(DEFAULTS), room_zones=[DOOR, READING])
+    assert r["events"] and all(e["zone"] == "Reading corner" for e in r["events"]), r["events"]
+    flagged = [z for z, p in zip(r["zone"], r["pair"]) if p]
+    assert "Reading corner" in flagged                     # per-frame zone for the video overlay
+
+
+def test_event_outside_zones_has_no_zone():
+    r = analyze(scenario_strike(), dict(DEFAULTS), room_zones=[DOOR])
+    assert r["events"] and all(e["zone"] is None for e in r["events"])
+
+
+def test_smallest_overlapping_zone_wins():
+    r = analyze(scenario_strike(), dict(DEFAULTS), room_zones=[WHOLE, READING])
+    assert all(e["zone"] == "Reading corner" for e in r["events"])
+
+
+def test_climb_event_uses_the_climbers_zone():
+    r = analyze(scenario_child_at_height(330), dict(DEFAULTS), zones=TABLE,
+                room_zones=[{"id": "z", "name": "Art table", "rect": [0.3, 0.5, 0.5, 0.7]}])
+    assert [(e["type"], e["zone"]) for e in r["events"]] == [("climb", "Art table")], r["events"]
+
+
+def test_no_room_keeps_events_unchanged():
+    r = run(scenario_strike())
+    assert r["events"] and all(e["zone"] is None for e in r["events"])
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

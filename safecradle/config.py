@@ -47,6 +47,10 @@ DEFAULTS = {
     "alert_threshold": 60,         # risk score (0-100) that creates an event
     "merge_gap": 1.5,              # merge events closer than this many seconds
 
+    # --- Live view ---
+    "zone_hold": 0.5,              # a person must stay this many seconds in a new zone before it counts
+    "forget_seconds": 2.0,         # forget a tracked person after this long unseen
+
     # --- Output ---
     "render_width": 960,
 }

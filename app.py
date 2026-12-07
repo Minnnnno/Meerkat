@@ -9,8 +9,9 @@ import streamlit as st
 
 from safecradle.analyze import analyze
 from safecradle.config import DEFAULTS
-from safecradle.pipeline import get_raw, load_zones, run_dir, save_zones
+from safecradle.pipeline import get_raw, load_zones, room_zones_for, run_dir, save_zones
 from safecradle.render import render
+from safecradle.rooms import list_rooms
 
 st.set_page_config(page_title="SafeCradle", layout="wide")
 UPLOADS = Path("uploads"); UPLOADS.mkdir(exist_ok=True)
@@ -59,6 +60,12 @@ with c1:
 with c2:
     existing = sorted(p.name for p in VIDEOS.iterdir() if p.suffix.lower() in {".mp4", ".mov", ".avi", ".mkv", ".m4v"})
     pick = st.selectbox("...or pick from the videos/ folder", ["—"] + existing)
+    rooms = list_rooms()
+    room_pick = st.selectbox("Room zones (named areas)", ["None"] + rooms,
+                             help="Zones drawn on the Room setup page. Each flagged event says which zone it "
+                                  "happened in. Use a room drawn on the same camera view as this video.")
+    if not rooms:
+        st.caption("No rooms yet: draw named zones on the **Room setup** page (sidebar).")
 
 video_path = None
 if up is not None:
@@ -100,13 +107,15 @@ redo = st.button("Re-run detection with current settings / roles", disabled="raw
 if go or redo:
     if go:
         ss.video, ss.overrides, ss.start = str(video_path), {}, 0
+    ss.room = None if room_pick == "None" else room_pick
     bar = st.progress(0.0, "Starting...")
     try:
         out = run_dir(ss.video, cfg)
         ss.raw = get_raw(ss.video, cfg, out, lambda f, m: bar.progress(min(f, 1.0), m))
         zones = load_zones(ss.video)
-        ss.result = analyze(ss.raw, cfg, ss.overrides, zones)
-        ss.result["zones"] = zones
+        room_zones = room_zones_for(ss.room)
+        ss.result = analyze(ss.raw, cfg, ss.overrides, zones, room_zones)
+        ss.result["zones"], ss.result["room"], ss.result["room_zones"] = zones, ss.room, room_zones
         render(ss.video, ss.raw, ss.result, cfg, out, lambda f, m: bar.progress(min(f, 1.0), m))
         (out / "result.json").write_text(json.dumps({"config": cfg, **ss.result}))
         pd.DataFrame(ss.result["events"]).to_csv(out / "events.csv", index=False)
@@ -152,7 +161,13 @@ with right:
                 a.image(str(img))
             who = " → ".join(f"{roles[str(i)]['role']} {i}" for i in (e["actor"], e["target"]) if i is not None)
             what = "climbing on furniture" if e["type"] == "climb" else e["type"]
-            b.markdown(f"**#{e['id']} · possible {what} - review · risk {e['risk']:.0f}**  \n"
+            if e.get("zone"):
+                where = f" in **{e['zone']}**"
+            elif res.get("room_zones"):
+                where = " (outside named zones)"
+            else:
+                where = ""
+            b.markdown(f"**#{e['id']} · possible {what}**{where} **· review · risk {e['risk']:.0f}**  \n"
                        f"{e['start']:.1f}s – {e['end']:.1f}s · {who}")
             if b.button("Jump to clip", key=f"j{e['id']}"):
                 ss.start = max(0, e["start"] - 2); st.rerun()
