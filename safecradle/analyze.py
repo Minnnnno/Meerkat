@@ -7,9 +7,11 @@ Nothing here declares abuse: it only flags moments for a human to review.
 import math
 import numpy as np
 
+from .live import ANKLES, feet_point
+from .rooms import zone_at
+
 L_SH, R_SH, L_WR, R_WR = 5, 6, 9, 10
 WRISTS = (L_WR, R_WR)
-ANKLES = [15, 16]
 
 
 # ---------------------------------------------------------------- helpers
@@ -144,8 +146,27 @@ def _real_strike(wrist, child, k, speed, sw, c_after, n_wind, cfg):
     return cfg["hard_speed"] <= speed <= cfg["glitch_speed"]
 
 
+# ---------------------------------------------------------------- named room zones
+def _feet_point(tr, k, info):
+    """Where this person stands at frame k, as frame fractions (see live.feet_point)."""
+    return feet_point(tr["kp"][k, ANKLES], tr["box"][k], info["width"], info["height"])
+
+
+def _zone_of(tracks, pair, k, info, room_zones):
+    """Named zone of the person an alert is about: the child (target), or the actor if there is none."""
+    if not room_zones or not pair:
+        return None
+    pid = pair[1] if pair[1] is not None else pair[0]
+    pt = _feet_point(tracks[pid], k, info) if pid in tracks else None
+    return zone_at(*pt, room_zones) if pt else None
+
+
 # ---------------------------------------------------------------- scoring
-def analyze(raw, cfg, overrides=None, zones=None, staff=None):
+def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
+    """staff: uniform colours that mark adults.
+    zones: furniture tops for climbing ([x1, y1, x2, y2] fractions).
+    room_zones: named zones from rooms.py; every event gets e["zone"] = where it happened.
+    """
     t, tracks = build_tracks(raw, cfg)
     K = len(t)
     roles = assign_roles(tracks, cfg, overrides, staff)
@@ -291,6 +312,11 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None):
         e["id"] = n
     for k in np.where(c_risk > risk)[0]:
         risk[k], rtype[k], rpair[k] = c_risk[k], c_type[k], c_pair[k]
+    info = raw["video"]
+    for e in events:
+        k = int(np.argmin(np.abs(t - e["peak_t"])))
+        e["zone"] = _zone_of(tracks, (e["actor"], e["target"]), k, info, room_zones)
+    zone = [_zone_of(tracks, rpair[k], k, info, room_zones) if rpair[k] else None for k in range(K)]
     notes = []
     if not adults:
         notes.append("No adult found. Check the roles table and correct them if needed.")
@@ -298,7 +324,7 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None):
         notes.append("No child found. If someone is playing the child, mark them as child in the roles table.")
     return {
         "t": t.tolist(), "risk": risk.round(1).tolist(), "type": rtype,
-        "pair": [list(p) if p else None for p in rpair],
+        "pair": [list(p) if p else None for p in rpair], "zone": zone,
         "roles": {str(k): v for k, v in roles.items()},
         "wrist_speed": {str(k): [None if (v is None or np.isnan(v)) else round(v, 2) for v in vals]
                         for k, vals in wrist_speed.items()},

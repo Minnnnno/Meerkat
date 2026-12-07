@@ -41,10 +41,32 @@ You get:
 
 Pose tracking is cached, so changing detection sliders and re-running is quick.
 
+## 2b. Name the areas of the room (Room setup page)
+Open **Room setup** in the sidebar:
+1. Take a snapshot from the live camera (`0` = webcam, or the camera's `rtsp://` address), use the first frame of a clip in `videos/`, or upload a photo taken from the camera's position.
+2. Drag on the picture to draw a zone as a box. Then shape it to the **floor** of that area as the camera sees it: click the zone, drag its corners (a square floor area seen from a high camera looks slanted), drag a small dot on an edge to add a corner for L-shapes, and double-click a corner to remove it. To move a zone, click it and drag inside it. Name each zone (e.g. "Reading corner", "Main door"). Select a zone and press Delete to remove it.
+   - Outline the floor, not the furniture: a person's zone is decided by where their feet are.
+   - Zones can touch but not overlap, so every spot on the floor belongs to at most one zone. Corners snap onto a nearby zone's corner or edge (and onto the picture edge), so neighbours share one exact boundary. To draw a neighbour, start the drag on the other zone's edge. A drag that would cover another zone springs back, overlapping zones show in red, and the room can't be saved until they are fixed.
+   - Rooms saved before outlines were added open as 4-corner boxes, ready to reshape.
+3. Save the room. On the main page pick it under **Room zones**: every flagged event then says where it happened, e.g. "possible push **in Reading corner**".
+
+Rooms are saved in `rooms/` (gitignored, since snapshots show the classroom).
+
+## 2c. Live view: see which zone each person is in
+Open **Live view** in the sidebar, pick a saved room and press **Start**.
+- **Camera source** is filled in from the room: `0` for a webcam, or a clip such as `videos/test1.mp4` to try it without a camera. A network camera's `rtsp://` address has to be typed each time, because it is never saved.
+- Each person is labelled with their role and zone (e.g. "CHILD 3 - Reading corner"), and occupied zones are lightly shaded.
+- The **Who is where** panel lists each zone with the people in it and how long they have been there.
+- A person's zone only changes after they have stood in the new zone for 0.5 s (`zone_hold`), so standing on a shared boundary does not flicker.
+- If the feed's shape differs from the room's snapshot, it shows a warning, because the zones may not line up. Redraw the room from that camera if so.
+
+Nothing is recorded: frames are kept in memory only while the view runs. This step only tracks where people are; live alerts come later.
+
 ## 3. Command line (handy with Claude Code)
 ```
 python analyze_video.py videos/test1.mp4
 python analyze_video.py videos/test1.mp4 --strike_speed 10 --child 3
+python analyze_video.py videos/test1.mp4 --room "Room 2"     # report the named zone of each event
 ```
 Prints people, roles and flagged events. Saves `annotated.mp4`, `events.csv`, `result.json` and
 event snapshots under `runs/`.
