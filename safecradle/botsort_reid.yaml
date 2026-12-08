@@ -1,4 +1,4 @@
-# SafeCradle tracker settings (config.py "tracker"). Ultralytics' botsort.yaml with two changes, so a person who is
+# Meerkat tracker settings (config.py "tracker"). Ultralytics' botsort.yaml with two changes, so a person who is
 # missed for a moment or steps out of the picture and back keeps the same ID more often:
 #   track_buffer 30 -> 90: a lost track is kept for 90 frames (several seconds at live frame rates)
 #   with_reid False -> True: re-identify people by appearance; model "auto" reuses the pose model's own features

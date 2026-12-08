@@ -157,8 +157,8 @@ def test_notify_html_nothing_new_is_empty():
 def test_notify_html_beeps_and_names_the_alert():
     html = ui.notify_html([_alert(), _alert(zone="Door", kind="watch", role="unknown", pid=5)])
     assert html.startswith("<script>") and html.count("sc.beep()") == 1   # one beep, however many alerts
-    assert "SafeCradle: Out of bounds" in html and "Child 3 in Kitchen" in html
-    assert "SafeCradle: Watch" in html and "Unsure 5 in Door" in html
+    assert "Meerkat: Out of bounds" in html and "Child 3 in Kitchen" in html
+    assert "Meerkat: Watch" in html and "Unsure 5 in Door" in html
     assert html == ui.notify_html([_alert(), _alert(zone="Door", kind="watch", role="unknown", pid=5)])
     assert html != ui.notify_html([_alert(start=40.0)])   # a later alert gets a new tag, so it is written again
 
@@ -182,7 +182,7 @@ def test_crowd_alert_wording():
     assert ui.who(dict(a, alert_for="anyone")) == "4 people" and ui.who(dict(a, alert_for="anyone", count=1)) == "1 person"
     banner = ui.banner_html([a])
     assert "<b>4 children</b> in <b>Slide &lt;2&gt;</b> (limit 3)" in banner
-    assert ui.notify_message(a) == ("SafeCradle: Too many people", "4 children in Slide <2> (limit 3)",
+    assert ui.notify_message(a) == ("Meerkat: Too many people", "4 children in Slide <2> (limit 3)",
                                     "crowd|Slide <2>|1.0")
     assert "<2>" not in ui.notify_html([a])                                     # zone name cannot end the script
     assert "Limit 3" in ui.alerts_html([a], now_wall=1000.0)

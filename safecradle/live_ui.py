@@ -130,6 +130,17 @@ def kind_note(a):
     return f"limit {a['limit']}" if a["kind"] == "crowd" else ZONE_KINDS[a["kind"]].lower()
 
 
+def cue_note(a):
+    """'cued after 3 s, teacher busy' for a Watch alert; '' for other alerts."""
+    if a.get("cue_after") is None:
+        return ""
+    return f"cued after {a['cue_after']:g} s, teacher {'busy' if a['teacher_busy'] else 'free'}"
+
+
+BUSY_BADGE = (' <span style="background:#e8710a;color:#fff;border-radius:4px;padding:1px 7px;font-weight:700;'
+              'font-size:12px">Busy</span>')
+
+
 def _ui(inner):
     return f'<div class="sc-ui">{inner}</div>'
 
@@ -160,7 +171,7 @@ def banner_html(active):
         return ""
     rows = "".join(
         f'<div class="sc-row">🚨 <span><b>{escape(who(a))}</b> in <b>{escape(a["zone"])}</b> '
-        f'({kind_note(a)})</span><span class="sc-time">since {clock(a["wall"])}</span></div>'
+        f'({kind_note(a)}{", " + cue_note(a) if cue_note(a) else ""})</span><span class="sc-time">since {clock(a["wall"])}</span></div>'
         for a in sorted(active, key=lambda a: a["start"]))
     return _ui(f'<div class="sc-banner">{rows}</div>')
 
@@ -212,12 +223,12 @@ def _js(value):
 
 
 def notify_message(a):
-    """(title, body, tag) for one alert: 'SafeCradle: Out of bounds', 'Child 3 in Kitchen'
-    (too many people: 'SafeCradle: Too many people', '4 children in Slide (limit 3)')."""
+    """(title, body, tag) for one alert: 'Meerkat: Out of bounds', 'Child 3 in Kitchen'
+    (too many people: 'Meerkat: Too many people', '4 children in Slide (limit 3)')."""
     if a["kind"] == "crowd":
-        return ("SafeCradle: Too many people", f"{who(a)} in {a['zone']} (limit {a['limit']})",
+        return ("Meerkat: Too many people", f"{who(a)} in {a['zone']} (limit {a['limit']})",
                 f"crowd|{a['zone']}|{a['start']}")
-    return f"SafeCradle: {ZONE_KINDS[a['kind']]}", f"{who(a)} in {a['zone']}", f"{a['id']}|{a['zone']}|{a['start']}"
+    return f"Meerkat: {ZONE_KINDS[a['kind']]}", f"{who(a)} in {a['zone']}", f"{a['id']}|{a['zone']}|{a['start']}"
 
 
 def notify_html(new_alerts, sound=True, notify=True):
@@ -276,10 +287,10 @@ def alerts_html(log, now_wall=None, limit=50):
                   else f"{fmt_secs(a['end'] - a['start'])}")
         fresh = " sc-fresh" if now_wall - a["wall"] < 5 else ""
         rows.append(f'<tr class="{fresh.strip()}"><td>{clock(a["wall"])}</td><td>{escape(who(a))}</td>'
-                    f'<td>{escape(a["zone"])}</td><td>{escape(kind_note(a).capitalize())}</td><td>{status}</td></tr>')
+                    f'<td>{escape(a["zone"])}</td><td>{escape(kind_note(a).capitalize())}</td><td>{cue_note(a)}</td><td>{status}</td></tr>')
     more = f'<div class="sc-summary">{len(log) - limit} older not shown</div>' if len(log) > limit else ""
     return _ui(f'<div class="sc-summary">{summary}</div><table class="sc-table"><tr><th>Time</th><th>Who</th>'
-               f'<th>Zone</th><th>Kind</th><th>Status</th></tr>{"".join(rows)}</table>{more}')
+               f'<th>Zone</th><th>Kind</th><th>Timing</th><th>Status</th></tr>{"".join(rows)}</table>{more}')
 
 
 def people_html(people, wall0):
@@ -291,7 +302,7 @@ def people_html(people, wall0):
         zone = "zone unclear" if not p.get("known", True) else (p["zone"] or "outside zones")
         est = ' <span class="sc-est">feet hidden, estimated</span>' if not p.get("sure", True) else ""
         rows.append(f'<tr><td>{p["id"]}</td><td><span class="sc-chip" style="--c:{ROLE_COLOUR.get(p["role"], "var(--unsure)")}">'
-                    f'{role_label(p)}</span></td><td>{escape(zone)}{est}</td>'
+                    f'{role_label(p)}</span>{BUSY_BADGE if p.get("busy") else ""}</td><td>{escape(zone)}{est}</td>'
                     f'<td>{clock(wall0 + p["since"])}</td></tr>')
     return _ui('<table class="sc-table"><tr><th>ID</th><th>Role</th><th>Zone</th><th>There since</th></tr>'
                + "".join(rows) + "</table>")

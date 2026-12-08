@@ -153,9 +153,10 @@ def clean_zones(zones):
 # and people not yet known to be adults, so an unsure child is not missed) or "anyone".
 # Any zone, of any kind, may also have a people limit, max_people: one alert for the zone when more than that
 # many people (who count, as above) are in it. None = no limit.
-ZONE_KINDS = {"normal": "Normal", "out_of_bounds": "Out of bounds", "watch": "Watch"}
+ZONE_KINDS = {"normal": "Normal", "out_of_bounds": "Out of bounds", "watch": "Watch", "task": "Task area"}
 ALERT_FOR = {"children": "Children", "anyone": "Anyone"}
 WATCH_SECONDS = 10.0
+BUSY_SECONDS = 3.0    # a Watch zone's shorter wait while the teacher is busy (tagged teacher in a Task area)
 
 
 def alert_settings(z):
@@ -171,7 +172,13 @@ def alert_settings(z):
         most = None if z.get("max_people") is None else max(0, int(z["max_people"]))
     except (TypeError, ValueError):
         most = None
-    return {"kind": kind, "alert_for": who, "watch_seconds": secs, "max_people": most}
+    out = {"kind": kind, "alert_for": who, "watch_seconds": secs, "max_people": most}
+    if kind == "watch":                                   # only Watch zones are timed
+        try:
+            out["busy_seconds"] = max(0.0, float(z.get("busy_seconds", BUSY_SECONDS)))
+        except (TypeError, ValueError):
+            out["busy_seconds"] = BUSY_SECONDS
+    return out
 
 
 def distance_to_zone(x, y, zone):

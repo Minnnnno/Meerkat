@@ -147,7 +147,7 @@ def test_alert_settings_kept_through_clean_and_save(tmp_path):
     junk = {"id": "j", "name": "Junk", "points": pts, "kind": "lava", "watch_seconds": "soon"}
     slide = {"id": "s", "name": "Slide", "points": pts, "max_people": "2"}            # a limit on a normal zone
     out = clean_zones([door, mat, junk, slide])
-    assert out[0] == {**door, "watch_seconds": 5.0}                                     # no limit: no max_people
+    assert out[0] == {**door, "watch_seconds": 5.0, "busy_seconds": 3.0}                # no limit: no max_people
     assert out[1] == {"id": "m", "name": "Mat", "points": pts}           # normal zones carry no settings
     assert out[2] == {"id": "j", "name": "Junk", "points": pts}          # unknown kind: normal
     assert out[3] == {"id": "s", "name": "Slide", "points": pts, "max_people": 2, "alert_for": "children"}

@@ -329,6 +329,8 @@ class ZoneTracker:
 
     def __init__(self, room_zones, cfg, role_ref=None):
         self.zones = room_zones or []
+        from .rooms import alert_settings
+        self.task_zones = {z["name"] for z in self.zones if alert_settings(z)["kind"] == "task"}
         self.cfg = cfg
         self.state = {}
         self.archive = deque(maxlen=200)   # every person's good-frame samples, kept after they are forgotten
@@ -520,7 +522,9 @@ class ZoneTracker:
         for p in people:
             st = self.state[p["id"]]
             known = st["zone"] is not _UNSET
-            out.append({"id": p["id"], "role": self._role(p["id"], st), "tagged": p["id"] in self.tags, "zone": st["zone"] if known else None,
+            role, tagged = self._role(p["id"], st), p["id"] in self.tags
+            busy = tagged and role == "adult" and known and st["zone"] in self.task_zones   # teacher at a task
+            out.append({"id": p["id"], "role": role, "tagged": tagged, "busy": busy, "zone": st["zone"] if known else None,
                         "sure": st["sure"] and known, "known": known,
                         "since": st["since"], "seconds": t - st["since"], "box": p["box"], "kp": p["kp"],
                         "point": st["point"], "source": st["source"]})
@@ -561,11 +565,13 @@ class ZoneAlerts:
         self.end_grace = end_grace
         self.crowd_hold = crowd_hold
         self.over_since = {}   # zone name -> when its count went over its people limit
+        self.busy_seen = None  # when the teacher was last seen busy
+        self.teacher_busy = False
         from .rooms import alert_settings
         self.zones, self.limits = {}, {}   # zone name -> settings: per-person kinds / people limits
         for z in room_zones or []:
             s = alert_settings(z)
-            if s["kind"] != "normal":
+            if s["kind"] in ("out_of_bounds", "watch"):
                 self.zones[z["name"]] = s
             if s["max_people"] is not None:
                 self.limits[z["name"]] = s
@@ -575,20 +581,38 @@ class ZoneAlerts:
     def _counts(self, p, s):
         return s["alert_for"] == "anyone" or p["role"] in ("child", "unknown")
 
+    def _busy(self, people, t):
+        """Busy = every tagged teacher in view is in a Task area. A free teacher in view ends it at once; a teacher
+        briefly missed by the detector stays busy for end_grace."""
+        teachers = [p for p in people if p.get("tagged") and p["role"] == "adult"]
+        if teachers:
+            if all(p.get("busy") for p in teachers):
+                self.busy_seen = t
+                return True
+            self.busy_seen = None
+            return False
+        return self.busy_seen is not None and t - self.busy_seen <= self.end_grace
+
     def update(self, people, t, wall=None):
         wall = time.time() if wall is None else wall
         now, new = set(), []
+        busy = self.teacher_busy = self._busy(people, t)
         for p in people:
             s = self.zones.get(p["zone"])
             if s is None or not p.get("known", True) or not self._counts(p, s):
                 continue
-            if s["kind"] == "watch" and p["seconds"] < s["watch_seconds"]:
-                continue
             key = (p["id"], p["zone"])
+            wait = None
+            if s["kind"] == "watch":
+                wait = min(s["busy_seconds"], s["watch_seconds"]) if busy else s["watch_seconds"]
+                if key not in self.active and p["seconds"] < wait:   # once cued, it stays until they leave
+                    continue
             now.add(key)
             if key not in self.active:
                 a = {"id": p["id"], "role": p["role"], "zone": p["zone"], "kind": s["kind"],
                      "start": t, "end": None, "wall": wall}
+                if wait is not None:                      # which timing applied
+                    a["cue_after"], a["teacher_busy"] = wait, busy
                 self.active[key] = a
                 self.log.append(a)
                 new.append(a)

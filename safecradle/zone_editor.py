@@ -457,7 +457,7 @@ def zone_panel(key, image, doc):
             c_dot.markdown(f"<div style='width:14px;height:14px;border-radius:3px;margin-bottom:12px;"
                            f"background:{COLOURS[i % len(COLOURS)]}'></div>", unsafe_allow_html=True)
             s = alert_settings(z)
-            wk = {f: f"{key}_{f}_{z['id']}" for f in ("name", "kind", "alert_for", "watch_seconds", "max_people")}
+            wk = {f: f"{key}_{f}_{z['id']}" for f in ("name", "kind", "alert_for", "watch_seconds", "max_people", "busy_seconds")}
             for f, v in (("name", z["name"]), *s.items()):
                 if wk[f] not in ss or ss[wk[f]] != v:   # (set even when None: an empty limit box)
                     ss[wk[f]] = v              # keep the widgets in step with the zone (undo, picture edits)
@@ -466,7 +466,8 @@ def zone_panel(key, image, doc):
             c_kind.selectbox("Kind", list(ZONE_KINDS), format_func=ZONE_KINDS.get, key=wk["kind"],
                              on_change=_set, args=(key, z["id"], "kind", wk["kind"]), label_visibility="collapsed",
                              help="Normal: only shows who is there. Out of bounds: alerts as soon as someone "
-                                  "is in it. Watch: alerts when someone stays in it longer than a set time.")
+                                  "is in it. Watch: alerts when someone stays in it longer than a set time. Task area (e.g. "
+                                  "changing mat): a tagged teacher standing in it counts as busy.")
             c_max.number_input("Max people", value=None, min_value=0, max_value=50, step=1, key=wk["max_people"],
                                # value=None: the box may be empty (no limit); without it, clearing brings 0 back
                                placeholder="Max", label_visibility="collapsed",
@@ -480,7 +481,7 @@ def zone_panel(key, image, doc):
             ss[furn_key] = bool(z.get("no_standing"))
             st.checkbox("No standing (furniture)", key=furn_key, on_change=_set_furniture,
                         args=(key, z["id"], furn_key))
-            if s["kind"] != "normal" or s["max_people"] is not None:
+            if s["kind"] in ("out_of_bounds", "watch") or s["max_people"] is not None:
                 _, c_who, c_secs = st.columns([0.25, 2.2, 2.2], vertical_alignment="bottom")
                 c_who.selectbox("Alert for", list(ALERT_FOR), format_func=ALERT_FOR.get, key=wk["alert_for"],
                                 on_change=_set, args=(key, z["id"], "alert_for", wk["alert_for"]),
@@ -488,10 +489,15 @@ def zone_panel(key, image, doc):
                                      "Children: children, and people not yet known to be adults (so a child "
                                      "seen only partly is not missed). Anyone: everybody.")
                 if s["kind"] == "watch":
-                    c_secs.number_input("After (seconds)", min_value=0.0, max_value=600.0, step=1.0,
+                    c_secs.number_input("Teacher free: after (s)", min_value=0.0, max_value=600.0, step=1.0,
                                         key=wk["watch_seconds"],
                                         on_change=_set, args=(key, z["id"], "watch_seconds", wk["watch_seconds"]),
                                         help="Alert when someone has been in this zone this long.")
+                    _, c_busy, _ = st.columns([0.25, 2.2, 2.2])
+                    c_busy.number_input("Teacher busy: after (s)", min_value=0.0, max_value=600.0, step=1.0,
+                                        key=wk["busy_seconds"],
+                                        on_change=_set, args=(key, z["id"], "busy_seconds", wk["busy_seconds"]),
+                                        help="The shorter wait used while the tagged teacher is in a Task area.")
         names = [z["name"] for z in ss[key]]
         dupes = sorted({n for n in names if names.count(n) > 1})
         if dupes:

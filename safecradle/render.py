@@ -11,6 +11,7 @@ EDGES = [(5, 7), (7, 9), (6, 8), (8, 10), (5, 6), (5, 11), (6, 12), (11, 12),
 COL = {"adult": (235, 150, 40), "child": (40, 170, 255), "ignored": (150, 150, 150),
        "unknown": (150, 150, 150)}  # BGR
 RED = (50, 50, 235)
+BUSY_COL = (10, 113, 232)   # BGR amber: task areas and the busy badge
 ZONE_COL = (230, 220, 60)   # BGR cyan: named room zones
 FURNITURE_COL = (0, 215, 255)   # BGR yellow: "no standing" outlines
 LABEL = {"strike": "possible strike", "push": "possible push", "yank": "possible yank/drag",
@@ -59,7 +60,8 @@ def draw_room_zones(img, zones, W, H, top=0, active=(), alerting=()):
     for z, pts in polys:
         kind = alert_settings(z)["kind"]
         furniture = z.get("no_standing")
-        col = RED if kind != "normal" else (FURNITURE_COL if furniture else ZONE_COL)
+        col = RED if kind not in ("normal", "task") else (FURNITURE_COL if furniture else
+                                                           BUSY_COL if kind == "task" else ZONE_COL)
         width = 4 if z["name"] in alerting else 2 if z["name"] in active else 1
         cv2.polylines(img, [pts], True, col, width, cv2.LINE_AA)
         notes = (["no standing"] if furniture else []) + ([] if kind == "normal" else [ZONE_KINDS[kind].lower()])
@@ -114,6 +116,10 @@ def draw_live(frame, people, room_zones, cfg, show_feet=False, alerting=()):
             where = (p["zone"] or "outside zones") + ("" if p.get("sure", True) else "?")   # ? = estimated
         draw_person(img, p, COL.get(p["role"], COL["ignored"]),
                     f"{role_tag(p)} {p['id']} - {where}", scale, cfg["kp_conf"])
+        if p.get("busy"):                               # badge above the teacher's label
+            x, y = int(p["box"][0] * scale), max(int(p["box"][1] * scale) - 22, 22)
+            cv2.rectangle(img, (x, y - 19), (x + 62, y + 3), BUSY_COL, -1)
+            cv2.putText(img, "BUSY", (x + 6, y - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
         if show_feet and p.get("point"):
             x, y = int(p["point"][0] * W), int(p["point"][1] * H)
             col = (0, 220, 0) if p.get("sure") else (0, 200, 255)

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meerkat wrist</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #15171a; font-family: system-ui, Segoe UI, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .strap { width: 150px; height: 70px; background: #2b2e33; border-radius: 18px; }
+  .watch { width: 280px; height: 320px; border-radius: 72px; border: 12px solid #3a3e45; background: #000;
+           display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+           color: #555; transition: background .2s; margin: -10px 0; position: relative; z-index: 1; }
+  #zone { font-size: 30px; padding: 0 16px; overflow-wrap: anywhere; }
+  #more { font-size: 16px; margin-top: 8px; min-height: 20px; }
+  .watch.on { background: #e8710a; color: #fff; box-shadow: 0 0 60px #e8710a;
+              animation: buzz .5s linear 3, glow 1.6s ease-in-out 1.5s infinite; }
+  .watch.on #zone { font-size: 60px; font-weight: 800; }
+  @keyframes buzz { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-8px) rotate(-2deg); }
+                    40%, 80% { transform: translateX(8px) rotate(2deg); } }
+  @keyframes glow { 50% { box-shadow: 0 0 20px #e8710a; } }
+</style>
+</head>
+<body>
+<div class="strap"></div>
+<div class="watch" id="watch"><div id="zone">Meerkat</div><div id="more"></div></div>
+<div class="strap"></div>
+<script>
+  const watch = document.getElementById('watch'), zone = document.getElementById('zone'),
+        more = document.getElementById('more');
+  let shown = '';
+
+  function show(zones) {
+    const top = zones[0] || '';
+    more.textContent = zones.length > 1 ? '+' + (zones.length - 1) + ' more' : '';
+    if (top === shown) return;
+    shown = top;
+    zone.textContent = top || 'Meerkat';
+    watch.classList.remove('on');
+    if (top) {
+      void watch.offsetWidth;                 // restart the buzz
+      watch.classList.add('on');
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    }
+  }
+
+  async function poll() {
+    try { show((await (await fetch('/state', { cache: 'no-store' })).json()).zones); }
+    catch (e) { show([]); }
+    setTimeout(poll, 300);
+  }
+  poll();
+</script>
+</body>
+</html>

@@ -21,7 +21,7 @@ from safecradle.rooms import (find_overlaps, grab_frame, list_rooms, load_room, 
                               save_room, shape_mismatch)
 from safecradle.zone_editor import zone_panel  # noqa: E402
 
-st.set_page_config(page_title="SafeCradle: room setup", layout="wide")
+st.set_page_config(page_title="Meerkat: room setup", layout="wide")
 ss = st.session_state
 VIDEOS = Path("videos")
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}

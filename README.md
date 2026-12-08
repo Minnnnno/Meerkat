@@ -1,10 +1,26 @@
-# SafeCradle (HackRift 2026 prototype)
+# Meerkat (HackRift 2026 prototype)
 
 Preschool CCTV review assistant. YOLOv8-pose tracks everyone, tells adults from children by size,
 and flags moments where an adult's or child's movement towards a child looks like a **strike, push,
 yank or shake**, or where someone is **standing on marked furniture**, so the principal can review a short clip. Flags are for human review only, never a verdict.
 
 **Test only with staged clips:** a teammate kneeling or sitting plays the child, with no real contact.
+
+## Quick start
+Needs Python 3.11 and a webcam or a video clip.
+
+1. Install (once). Windows PowerShell, in this folder:
+   ```
+   py -3.11 -m venv .venv
+   .venv\Scripts\activate
+   pip install -r requirements.txt
+   ```
+   On a Mac use `python3.11 -m venv .venv` and `source .venv/bin/activate`.
+2. Start the app: `streamlit run app.py`
+3. **Room setup** (sidebar): take a picture from the camera or a clip in `videos/`. Draw the floor by the door and set its **Kind** to **Watch**. Draw the changing mat and set it to **Task area**. Name the zones and save the room.
+4. **Live view** (sidebar): pick the room and press **Start**. Type the teacher's number and press **Tag as teacher**. Press **Open wrist view** and put that window beside Live view.
+
+Live view is what Meerkat sees behind the scenes. The wrist view is all the teacher sees: it lights up with the zone's name when an alert starts and clears when it ends. While the teacher is in a Task area they show as **Busy**, and a child at the door is cued sooner (3 s instead of 10 s, both adjustable).
 
 ## 1. Setup (once, about 10 minutes)
 Use Python 3.10, 3.11 or 3.12 (3.11 recommended).
@@ -54,7 +70,7 @@ Open **Room setup** in the sidebar:
    - **Undo / redo:** Ctrl+Z / Ctrl+Y or the buttons above the picture. This also covers renames, 🗑 deletes and **Start over**.
    - **New picture, same zones:** taking a new snapshot (or clip frame / photo) keeps your zones, for when the lighting changed or the camera was re-aimed slightly. You get a warning if the new picture has a different shape, because the zones may then not line up.
    - The zone list shows how much of the picture the zones cover. People standing anywhere else show as "outside named zones".
-   - **Kind** (next to each zone's name): **Normal** only shows who is there. **Out of bounds** gives an alert as soon as someone is in it. **Watch** gives an alert when someone stays longer than **After (seconds)** (default 10). For both, **Alert for** is **Children** (children, and people not yet known to be adults, so a child seen only partly is not missed) or **Anyone**. Alert zones are outlined in red on the video.
+   - **Kind** (next to each zone's name): **Normal** only shows who is there. **Out of bounds** gives an alert as soon as someone is in it. **Watch** gives an alert when someone stays longer than **After (seconds)** (default 10). **Task area** (e.g. a changing mat) never alerts: a tagged teacher standing in it counts as **Busy**. A Watch zone has a second, shorter wait, **Teacher busy: after** (default 3 s), used while the teacher is busy. For Out of bounds and Watch, **Alert for** is **Children** (children, and people not yet known to be adults, so a child seen only partly is not missed) or **Anyone**. Alert zones are outlined in red on the video.
    - **People limit** (the small box at the end of each zone's row, any kind): leave it empty for no limit, or type a number to alert the teacher when more than that many people are in the zone for 2 s (`crowd_hold`), e.g. too many children on the slide. It is one alert for the zone, ending once the count has been back at or under the limit for 2 s. Who counts follows **Alert for**, which shows for any zone with a limit (default Children: everyone but tagged teachers in Live view). The limit shows on the video ("Slide (max 3)") and on the zone's card in Live view ("4 / 3").
 3. Save the room. On the main page pick it under **Room zones**: every flagged event then says where it happened, e.g. "possible push **in Reading corner**".
 
@@ -75,7 +91,9 @@ Open **Live view** in the sidebar, pick a saved room and press **Start**.
   - Limits: it assumes a flat floor; the horizon is guessed from how people's heights change, and crouching, bending or sitting make that guess rough; without a remembered adult size, the tallest person seen sets the adult size (with no adult in view, the tallest child looks like an adult); head-to-body proportions were tried as a quicker cue but did not tell adults from children on our test clips (a high camera and head tilt change them more than age does); a tall child or short adult can still be mislabelled.
 - **Layout:** a status bar on top (● LIVE, room, camera, people in view; a stream address is never shown), the video with the frame rate under it, and beside it count tiles (adults in blue, children in orange, and unsure in grey when anyone is unsure, as on the video, plus children per adult) and a card per zone with how many are in it. Occupied zones are highlighted; alert zones carry an *Out of bounds* or *Watch* badge. Under the video, the **Alerts** and **People** tabs: alert history, and everyone in view with role, zone and the time they got there.
 - **Show zones** and **Show estimated feet** (switches above the video) can be changed while the view runs: it carries on where it was.
-- **Alerts** (zones set to Out of bounds or Watch, or with a people limit): while someone counts as in an alert zone, a red banner slides in above the video saying who, where and since when (e.g. "Child 3 in Store room (out of bounds) · since 10:42:13", or for a zone over its people limit "4 children in Slide (limit 3) · since 10:42:13"), the zone is filled red on the video (even with Show zones off) and its card pulses red. Someone counts as in a zone after the usual 0.5 s (2 s if their feet are hidden), and an alert ends once they have been out of it for 2 s. The **Alerts** tab keeps every alert since the page was opened (newest first, new ones flash, ongoing ones show a pulsing dot); it is in memory only and **Clear alerts** empties it. With **Sound & notifications** on (the default), each new alert also plays a short beep and shows a desktop notification (e.g. "SafeCradle: Out of bounds: Child 3 in Store room"), once per alert, so it is noticed even when the page is not being watched. Browsers allow sound and notifications only after you have clicked on the page (pressing Start is enough); the browser asks once for notification permission. Desktop notifications only work when the app is opened as localhost or over https; opened from another computer over plain http (e.g. http://192.168.x.x:8501) only the beep plays. Phone/watch notifications come later, and the main page does not use zone kinds yet. Animations are switched off if your system asks for reduced motion.
+- **Alerts** (zones set to Out of bounds or Watch, or with a people limit): while someone counts as in an alert zone, a red banner slides in above the video saying who, where and since when (e.g. "Child 3 in Store room (out of bounds) · since 10:42:13", or for a zone over its people limit "4 children in Slide (limit 3) · since 10:42:13"), the zone is filled red on the video (even with Show zones off) and its card pulses red. Someone counts as in a zone after the usual 0.5 s (2 s if their feet are hidden), and an alert ends once they have been out of it for 2 s. The **Alerts** tab keeps every alert since the page was opened (newest first, new ones flash, ongoing ones show a pulsing dot); it is in memory only and **Clear alerts** empties it. With **Sound & notifications** on (the default), each new alert also plays a short beep and shows a desktop notification (e.g. "Meerkat: Out of bounds: Child 3 in Store room"), once per alert, so it is noticed even when the page is not being watched. Browsers allow sound and notifications only after you have clicked on the page (pressing Start is enough); the browser asks once for notification permission. Desktop notifications only work when the app is opened as localhost or over https; opened from another computer over plain http (e.g. http://192.168.x.x:8501) only the beep plays. A real watch comes later (the wrist view stands in for it), and the main page does not use zone kinds yet. Animations are switched off if your system asks for reduced motion.
+- **Busy-aware timing:** the teacher is **Busy** when every tagged teacher in view is in a Task area (a badge on the video and in the People tab). With a free teacher in view, or no tagged teacher seen for 2 s, the normal wait applies. Each Watch alert says which was used, e.g. "cued after 3 s, teacher busy". An alert already cued stays until the child leaves.
+- **Wrist view:** a stand-in for the teacher's watch at http://localhost:8765, on this computer only. It receives zone names only, never pictures or people, and goes quiet within a few seconds if Live view stops.
 - **Edit zones** pauses on the camera's current picture and opens the same zone editor as Room setup, with the room's zones. **Save and resume** updates the room (and its snapshot, now this camera picture) and carries on with the new zones; **Cancel** leaves the room as it was. With the view stopped, it takes a fresh picture from the camera source.
 - A person's zone only changes after they have stood in the new zone for 0.5 s (`zone_hold`), so standing on a shared boundary does not flicker.
 - **When the feet are hidden** (behind a table, another child or the picture edge), the position is worked out from, best first:
@@ -99,7 +117,7 @@ Open **Live view** in the sidebar, pick a saved room and press **Start**.
 - **Best fix, no code:** mount the camera high in a corner or overhead, looking down. Furniture then hides far fewer legs.
 - If the feed's shape differs from the room's snapshot, it shows a warning, because the zones may not line up. Use **Edit zones** to redraw them on that camera's picture.
 
-Nothing is recorded: frames are kept in memory only while the view runs. If you leave the page while it runs, the camera is closed after 5 s. This step only tracks where people are; live alerts come later.
+Nothing is recorded: frames are kept in memory only while the view runs. If you leave the page while it runs, the camera is closed after 5 s.
 
 ## 2d. Privacy: face blurring
 Faces are blurred (pixelated) by default, everywhere the app shows or saves a picture: the Live view video, the main page's annotated video and event snapshots, the furniture-marking preview, and room snapshots (Room setup, and Live view's Edit zones).

@@ -24,7 +24,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so safecradle imports work
 from safecradle import live_ui as ui  # noqa: E402
-from safecradle import privacy  # noqa: E402
+from safecradle import privacy, wrist  # noqa: E402
 from safecradle.config import DEFAULTS  # noqa: E402
 from safecradle.live import FrameSource, ZoneAlerts, ZoneTracker, detect_people  # noqa: E402
 from safecradle.render import draw_live  # noqa: E402
@@ -40,7 +40,7 @@ PANEL_EVERY = 0.5     # seconds between panel refreshes (at once when an alert s
 FPS_EVERY = 2.0       # seconds between frame-rate updates under the video
 IDLE_CLOSE = 5.0      # close the camera when nothing has read from it for this long (page left)
 
-st.set_page_config(page_title="SafeCradle: live view", layout="wide")
+st.set_page_config(page_title="Meerkat: live view", layout="wide")
 ss = st.session_state
 ss.setdefault("live_on", False)
 ss.setdefault("live_edit", False)
@@ -73,6 +73,7 @@ def aspect_warning(snapshot, frame):
 def stop_session():
     sess = ss.pop("live", None)
     if sess:
+        wrist.publish([])
         sess["src"].close()
         # Remember the adult size learnt for the room, so the next session can tell adults from children
         # sooner (and a lone child is not called an adult). Not from a feed that does not match the room.
@@ -139,6 +140,11 @@ def tabs_changed():
 st.title("Live view")
 st.caption("Tracks people on the camera feed and shows the named zone each one is standing in, "
            "using a room saved on the Room setup page. Nothing is recorded.")
+wrist_url = wrist.serve()
+if wrist_url:
+    st.link_button("Open wrist view (the teacher's watch)", wrist_url, icon=":material/watch:")
+else:
+    st.warning(f"The wrist view could not start: port {wrist.PORT} is in use. Close the other copy of the app.")
 
 rooms = list_rooms()
 if not rooms:
@@ -327,6 +333,7 @@ def live_frame():
         h, w = frame.shape[:2]
         people = sess["tracker"].update(detect_people(sess["model"], frame, cfg), t, w, h)
         active, new = sess["alerts"].update(people, t)   # (new: what a phone / watch notifier would send)
+        wrist.publish(active)
         if new and ss.get("alert_notify", True):
             notify_slot.html(ui.notify_html(new), unsafe_allow_javascript=True)
         clean = privacy.blur_faces(frame.copy(), people, cfg, memory=sess["blur_mem"], t=t)

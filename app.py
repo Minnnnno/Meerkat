@@ -1,4 +1,4 @@
-"""SafeCradle prototype interface.  Run:  streamlit run app.py"""
+"""Meerkat prototype interface.  Run:  streamlit run app.py"""
 import json
 from pathlib import Path
 
@@ -14,7 +14,7 @@ from safecradle.pipeline import (clear_staff, get_raw, load_staff, room_zones_fo
 from safecradle.render import render
 from safecradle.rooms import list_rooms
 
-st.set_page_config(page_title="SafeCradle", layout="wide")
+st.set_page_config(page_title="Meerkat", layout="wide")
 UPLOADS = Path("uploads"); UPLOADS.mkdir(exist_ok=True)
 VIDEOS = Path("videos"); VIDEOS.mkdir(exist_ok=True)
 ss = st.session_state
@@ -22,7 +22,7 @@ ss.setdefault("start", 0)
 ss.setdefault("overrides", {})
 
 st.html(ui.CSS + "<style>.block-container{padding-top:1.4rem}</style>")
-st.title("SafeCradle")
+st.title("Meerkat")
 st.caption("Preschool CCTV review assistant: flags possible rough contact and climbing on furniture "
            "for the principal to review. Prototype; flags are not verdicts.")
 
