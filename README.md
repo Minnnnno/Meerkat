@@ -1,6 +1,6 @@
 # SafeCradle (HackRift 2026 prototype)
 
-Preschool CCTV review assistant. YOLOv8-pose tracks everyone, tells adults from children by size,
+Preschool CCTV review assistant. YOLOv8-pose and BoT-SORT track everyone; the app tells adults from children by size,
 and flags moments where an adult's or child's movement towards a child looks like a **strike, push,
 yank or shake**, or where someone is **standing on marked furniture**, so the principal can review a short clip. Flags are for human review only, never a verdict.
 
@@ -60,19 +60,24 @@ event snapshots under `runs/`.
 - Normal pats flagged as strikes: raise **Strike speed**, or raise **Sudden stop**.
 - Staged strikes missed: open the wrist-speed chart, see how high the peak was, set Strike speed just below it.
 - Wrong adult/child: fix it in *People and roles*, or change **Child if shorter than...**
-- Fast strikes look blurry: use **Analyse every Nth frame = 1** and model **yolov8s-pose**.
+- Real classroom footage: switch **Adult / child detection** to *real* (`--role_mode real`). It judges body size, so a
+  seated teacher is not taken for a child. It needs 5 or more people in view, mostly children. Keep *staged* for clips
+  where a teammate plays the child.
+- Fast strikes look blurry: use model **yolov8s-pose**.
+- Analysis too slow: set **Analyse every Nth frame = 2**. It takes about half the time but can miss quick strikes.
 
 ## 6. How the detection works
 | Type | Rule |
 |---|---|
-| Strike | Adult wrist moving faster than *strike speed*, stopping suddenly at the child. Extra points if the child jolts. |
+| Strike | Wrist moving towards the child's head or body faster than *strike speed*, stopping suddenly within *strike reach*. Extra points if the child jolts. High fives and handshakes (hands meeting away from the body) are ignored. |
 | Push | Wrist moving towards the child faster than *push speed*, then the child jolts away. |
 | Yank | Hand on child, wrist moving away faster than *yank speed*, child pulled towards adult. |
 | Shake | Adult touching the child while the child's upper body moves back and forth 2–7 times a second. |
 | Climbing | Feet stay inside a marked table top for *climb seconds*. Mark surfaces in the app or with `--zone x1 y1 x2 y2` (fractions 0-1). |
 
 Speeds are measured in the adult's shoulder widths per second, so they work at any camera distance.
-Child-to-child contact uses the same rules and can be switched off (`--child_child 0`). Run `python -m pytest tests` to check the rules on synthetic data.
+Child-to-child contact uses the same rules, but the movement must be twice as strong (`--child_child_factor 2`). Switch it off with `--child_child 0`.
+Alerts are grouped into events per pair of people, at most about 10 seconds each (`--max_event_seconds`). Run `python -m pytest tests` to check the rules on synthetic data.
 
 ## Safeguards
 Flags are for human review only; no automatic verdicts or reports. Processing runs on this computer.

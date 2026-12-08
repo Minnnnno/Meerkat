@@ -39,16 +39,26 @@ with st.sidebar:
     cfg["conf"] = st.slider("Person confidence", 0.1, 0.9, DEFAULTS["conf"], 0.05)
 
     st.header("Detection (instant)")
-    cfg["child_ratio"] = st.slider("Child if shorter than this x tallest person", 0.4, 0.95, DEFAULTS["child_ratio"], 0.05)
+    cfg["role_mode"] = st.radio("Adult / child detection", ["staged", "real"], horizontal=True,
+                                index=["staged", "real"].index(DEFAULTS["role_mode"]),
+                                help="staged = shorter person is the child (teammate sitting or kneeling). "
+                                     "real = judge by body size, for real classrooms with 5 or more people")
+    cfg["child_ratio"] = st.slider("Child if shorter than this x tallest person", 0.4, 0.95, DEFAULTS["child_ratio"], 0.05,
+                                   help="Used in staged mode, and in real mode when fewer than 5 people are in view")
+    if cfg["role_mode"] == "real":
+        cfg["adult_size"] = st.slider("Adult if body is this x typical size", 1.0, 2.0, DEFAULTS["adult_size"], 0.05)
     cfg["contact_margin"] = st.slider("Touch distance (shoulder widths)", 0.0, 1.5, DEFAULTS["contact_margin"], 0.05)
     cfg["strike_speed"] = st.slider("Strike speed (shoulder widths / s)", 3.0, 25.0, DEFAULTS["strike_speed"], 0.5,
                                     help="Lower = more sensitive. Check the wrist-speed chart to tune.")
+    cfg["strike_margin"] = st.slider("Strike reach (shoulder widths from head or body)", 0.2, 2.0, DEFAULTS["strike_margin"], 0.1)
     cfg["stop_drop"] = st.slider("Sudden stop: speed drop", 0.2, 0.95, DEFAULTS["stop_drop"], 0.05)
     cfg["push_speed"] = st.slider("Push speed (shoulder widths / s)", 1.0, 15.0, DEFAULTS["push_speed"], 0.5)
     cfg["yank_speed"] = st.slider("Yank speed (shoulder widths / s)", 1.0, 15.0, DEFAULTS["yank_speed"], 0.5)
     cfg["disp_speed"] = st.slider("Child jolt speed (body heights / s)", 0.3, 4.0, DEFAULTS["disp_speed"], 0.1)
     cfg["shake_amp"] = st.slider("Shake size (fraction of child height)", 0.01, 0.15, DEFAULTS["shake_amp"], 0.005)
     cfg["child_child"] = int(st.checkbox("Also check child-to-child contact", value=bool(DEFAULTS["child_child"])))
+    cfg["child_child_factor"] = st.slider("Child-to-child strictness", 1.0, 4.0, DEFAULTS["child_child_factor"], 0.25,
+                                          help="2 = a child's movement must be twice as strong as an adult's to be flagged")
     cfg["climb_seconds"] = st.slider("On furniture for at least (s)", 0.2, 3.0, DEFAULTS["climb_seconds"], 0.1)
     cfg["alert_threshold"] = st.slider("Alert threshold (risk)", 30, 95, DEFAULTS["alert_threshold"], 5)
 
@@ -194,7 +204,7 @@ with st.expander("People and roles (fix adult/child mistakes here)", expanded=bo
     new = {}
     for tid, r in sorted(roles.items(), key=lambda kv: int(kv[0])):
         c_a, c_b = st.columns([3, 2])
-        c_a.write(f"ID {tid} · height ratio {r['height_ratio']} · on screen {r['seconds']}s · auto: {r['auto']}")
+        c_a.write(f"ID {tid} · height ratio {r['height_ratio']} · body size {r['size_ratio'] or '-'} · on screen {r['seconds']}s · auto: {r['auto']}")
         opts = ["adult", "child", "ignored"]
         new[tid] = c_b.selectbox("role", opts, index=opts.index(r["role"]), key=f"role{tid}",
                                  label_visibility="collapsed")

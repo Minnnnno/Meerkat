@@ -10,6 +10,7 @@ from .extract import extract
 from .render import render
 
 EXTRACT_KEYS = ("model", "conf", "imgsz", "frame_stride", "max_seconds")
+EXTRACT_VERSION = 2   # raise when extract.py changes, so old cached tracking is not reused
 
 
 def file_hash(path):
@@ -22,7 +23,7 @@ def file_hash(path):
 
 def run_dir(video_path, cfg, root="runs"):
     key = file_hash(video_path) + "_" + hashlib.sha1(
-        json.dumps({k: cfg[k] for k in EXTRACT_KEYS}, sort_keys=True).encode()).hexdigest()[:6]
+        json.dumps({"v": EXTRACT_VERSION, **{k: cfg[k] for k in EXTRACT_KEYS}}, sort_keys=True).encode()).hexdigest()[:6]
     d = Path(root) / f"{Path(video_path).stem}_{key}"
     d.mkdir(parents=True, exist_ok=True)
     return d

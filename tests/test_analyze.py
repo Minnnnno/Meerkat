@@ -3,8 +3,10 @@ import math
 import sys
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from safecradle.analyze import analyze  # noqa: E402
+from safecradle.analyze import _events, analyze  # noqa: E402
 from safecradle.config import DEFAULTS  # noqa: E402
 
 FPS, STRIDE = 30, 2
@@ -79,10 +81,10 @@ def scenario_shake():
     return make(60, fn)
 
 
-def scenario_child_child():
-    # two children, one swinging fast at the other; the only adult is far away
+def scenario_child_child(step=60):
+    # two children, one swinging hard at the other over 3 samples; the only adult is far away
     def fn(k, t):
-        rw = (700 + (60 if k % 4 < 2 else 0), 380)
+        rw = (560 + min(max(k - 19, 0), 3) * step, 360)
         return [person(1, 100, 300, 400), person(3, 650, 400, 200, rw=rw), person(2, 760, 400, 200)]
     return make(45, fn)
 
@@ -127,6 +129,35 @@ def test_roles():
     assert r["roles"]["1"]["role"] == "adult" and r["roles"]["2"]["role"] == "child"
 
 
+def test_real_mode_finds_seated_adult():
+    # children get bigger towards the camera; the adult (9) sits at the back, so is short on screen
+    def fn(k, t):
+        people = [person(i, 100 + 150 * i, 250 + 50 * i, 160 + 20 * i) for i in range(1, 8)]
+        adult = person(9, 150, 250, 300)
+        adult["box"] = [90, 130, 210, 340]
+        return people + [adult]
+    raw = make(45, fn)
+    staged = run(raw)["roles"]
+    real = analyze(raw, {**DEFAULTS, "role_mode": "real"})["roles"]
+    assert staged["9"]["role"] == "child"
+    assert {i for i, r in real.items() if r["role"] == "adult"} == {"9"}, real
+
+
+def test_real_mode_falls_back_with_few_people():
+    r = analyze(scenario_still(), {**DEFAULTS, "role_mode": "real"})["roles"]
+    assert r["1"]["role"] == "adult" and r["2"]["role"] == "child"
+
+
+def test_flickering_shoulder_is_not_a_jolt():
+    # adult's hand moves quickly towards a still child whose shoulder drops out of view now and then
+    def fn(k, t):
+        c = child_at()
+        if k % 5 == 0:
+            c["kp"][5][2] = 0.0
+        return [person(1, **ADULT, rw=(400 + 35 * (k % 3), 340)), c]
+    assert not any(e["type"] in ("push", "yank") for e in run(make(60, fn))["events"])
+
+
 def test_still_no_events():
     assert run(scenario_still())["events"] == []
 
@@ -151,6 +182,49 @@ def test_shake_flagged():
 def test_child_child_flagged():
     events = run(scenario_child_child())["events"]
     assert any(e["actor"] == 3 and e["target"] == 2 for e in events), events
+
+
+def test_child_child_needs_stronger_movement():
+    raw = scenario_child_child(step=45)          # about 14 shoulder widths / s: enough for an adult, not a child
+    assert run(raw)["events"] == []
+    assert analyze(raw, {**DEFAULTS, "child_child_factor": 1.0})["events"]
+
+
+def swing(path, child_hand=None):
+    """Adult's right wrist follows path from sample 20, then stays at the last point."""
+    def fn(k, t):
+        return [person(1, **ADULT, rw=path[min(max(k - 19, 0), len(path) - 1)]),
+                person(2, CHILD["x"], CHILD["y"], CHILD["h"], lw=child_hand)]
+    return make(45, fn)
+
+
+def test_high_five_not_flagged():
+    path = [(260, 240), (320, 260), (380, 280), (440, 300)]      # 56 px from the child's shoulder
+    assert run(swing(path))["events"], "same swing without a raised hand should be flagged"
+    assert run(swing(path, child_hand=(445, 300)))["events"] == []
+
+
+def test_blocked_strike_still_flagged():
+    path = [(300, 250), (360, 280), (420, 310), (480, 340)]      # reaches the body, child's hand in the way
+    assert run(swing(path, child_hand=(485, 340)))["events"]
+
+
+def test_hand_pulled_away_not_flagged():
+    assert run(swing([(480, 340), (420, 310), (360, 280), (300, 250)]))["events"] == []
+
+
+def test_one_sample_jump_not_flagged():
+    assert run(swing([(380, 250), (475, 340), (380, 250)]))["events"] == []
+
+
+def test_events_split_by_pair_and_length():
+    t = np.arange(0, 30, DT)
+    raw = {"frames": [{"i": k} for k in range(len(t))]}
+    hits = [(k, 80.0, "strike", a, c) for k in range(len(t)) for a, c in ((1, 2), (3, 4))]
+    roles = {1: {"role": "adult"}, 2: {"role": "child"}, 3: {"role": "adult"}, 4: {"role": "child"}}
+    events = _events(t, hits, raw, DEFAULTS, roles, 10.0)
+    assert {(e["actor"], e["target"]) for e in events} == {(1, 2), (3, 4)}
+    assert len(events) >= 6 and all(e["end"] - e["start"] <= 10.01 for e in events)
 
 
 def test_child_child_can_be_switched_off():
