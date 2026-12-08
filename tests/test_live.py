@@ -61,11 +61,49 @@ def test_held_move_switches_zone_and_resets_time():
     assert abs(out[0]["seconds"] - 0.7) < 1e-9
 
 
-def test_roles_from_height():
+def roles_of(out):
+    return {p["id"]: p["role"] for p in out}
+
+
+def test_roles_unsure_then_settle():
+    pair = [person(1, 20, 90, height=80), person(2, 60, 90, height=40)]
     tr = ZoneTracker(ZONES, DEFAULTS)
-    out = run(tr, [[person(1, 20, 90, height=80), person(2, 60, 90, height=40)]] * 6)
-    roles = {p["id"]: p["role"] for p in out}
-    assert roles == {1: "adult", 2: "child"}
+    assert roles_of(run(tr, [pair] * 6)) == {1: "unknown", 2: "unknown"}    # too few whole-body frames yet
+    tr = ZoneTracker(ZONES, DEFAULTS)
+    assert roles_of(run(tr, [pair] * 15)) == {1: "adult", 2: "child"}
+
+
+def test_far_adult_not_child_after_near_adult():
+    """Flat floor with the horizon at y = 0.1: height in the picture = size * (feet y - horizon)."""
+    def at(pid, x, y, size):
+        return person(pid, x, y, height=size * (y - 10))
+    tr = ZoneTracker(ZONES, DEFAULTS)
+    walk = [[at(1, 30, 40 + 55 * k / 39, 0.9), at(2, 70, 50 + 40 * k / 39, 0.5)] for k in range(40)]
+    run(tr, walk)                                        # adult 1 walks right up to the camera, child 2 too
+    out = run(tr, [[at(1, 30, 95, 0.9), at(3, 50, 45, 0.9)]] * 25)    # a second adult stands far back
+    assert abs(tr.horizon - 0.1) < 0.01
+    assert roles_of(out) == {1: "adult", 3: "adult"}     # was "child": 31 px tall vs the near adult's 76 px
+    tr.update([at(2, 70, 90, 0.5)], 10.0, W, H)
+    assert tr._role(tr.state[2]) == "child"
+
+
+def test_role_does_not_flip_near_threshold():
+    tr = ZoneTracker(ZONES, DEFAULTS)
+    adult = person(1, 20, 90, height=80)
+    frames = [[adult, person(2, 60, 90, height=56)]] * 20           # 0.70 of the adult: child
+    frames += [[adult, person(2, 60, 90, height=62)]] * 100         # 0.775: over 0.75 but within the margin
+    assert roles_of(run(tr, frames))[2] == "child"
+    out = run(tr, [[adult, person(2, 60, 90, height=70)]] * 100)    # 0.875: clearly past it
+    assert roles_of(out)[2] == "adult"
+
+
+def test_role_survives_renumbering():
+    tr = ZoneTracker(ZONES[1:], DEFAULTS)
+    adult = body(2, 70, 90, h=75)
+    run(tr, [[body(1, 20, 80), adult]] * 15)
+    behind_table = body(7, 21, 80, show=("shoulders", "hips"), box_bottom=65)   # legs hidden, new number
+    out = tr.update([behind_table, adult], 1.5, W, H)
+    assert roles_of(out) == {7: "child", 2: "adult"}
 
 
 def test_forgets_people_after_timeout():

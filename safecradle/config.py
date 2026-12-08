@@ -53,6 +53,8 @@ DEFAULTS = {
     "forget_seconds": 2.0,         # forget a tracked person after this long unseen
     "point_smooth": 0.6,           # zone is decided from the median position over this many seconds
     "zone_margin": 0.03,           # stay in the current zone while within this share of the picture of its edge
+    "role_min_frames": 10,         # whole-body frames needed before a person is called adult or child ("unsure" until then)
+    "role_margin": 0.07,           # once decided, the role only changes when this far past child_ratio on the other side
 
     # --- Where people stand when their ankles are hidden (see live.estimate_feet) ---
     "feet_memory": 10.0,           # reuse the last seen feet position for this many seconds

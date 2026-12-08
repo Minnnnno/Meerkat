@@ -60,6 +60,11 @@ Rooms are saved in `rooms/` (gitignored, since snapshots show the classroom).
 Open **Live view** in the sidebar, pick a saved room and press **Start**.
 - **Camera source** is filled in from the room: `0` for a webcam, or a clip such as `videos/test1.mp4` to try it without a camera. A network camera's `rtsp://` address has to be typed each time, because it is never saved.
 - Each person is labelled with their role and zone (e.g. "CHILD 3 - Reading corner"), and occupied zones are lightly shaded.
+- **Adult or child** is worked out from height, but only from frames where the whole body is seen (feet steadily visible, not cut off at the picture edge):
+  - A new person shows as **UNSURE** until there are 10 such frames (`role_min_frames`). Someone who is never seen whole (e.g. always behind a table) stays unsure.
+  - Height is adjusted for distance: people further back look shorter, so the view learns where the horizon is from anyone walking towards or away from the camera, and compares people's sizes, not their pixel heights. An adult walking right up to the camera no longer makes the adults further back look like children. Until someone has walked far enough (about 15% of the picture's height), plain heights are used as before.
+  - Once decided, the role only changes when the person is clearly on the other side of the child threshold (`child_ratio` ± `role_margin`), so it no longer flips back and forth.
+  - Limits: it assumes a flat floor; the tallest person seen sets the adult size (with no adult in view, the tallest child looks like an adult); a tall child or short adult can still be mislabelled.
 - The **Who is where** panel lists each zone with the people in it and how long they have been there.
 - A person's zone only changes after they have stood in the new zone for 0.5 s (`zone_hold`), so standing on a shared boundary does not flicker.
 - **When the feet are hidden** (behind a table, another child or the picture edge), the position is worked out from, best first:

@@ -50,7 +50,7 @@ def panel_markdown(people, room_zones, fps):
             continue
         head = f"**{zone}** · {len(who)}" if who else f"{zone} · empty"
         lines.append(head)
-        lines += [f"- {('person' if p['role'] == 'unknown' else p['role']).capitalize()} {p['id']} · "
+        lines += [f"- {('unsure' if p['role'] == 'unknown' else p['role']).capitalize()} {p['id']} · "
                   f"{fmt_secs(p['seconds'])}" + ("" if p.get("sure", True) else " · _feet hidden, estimated_")
                   for p in who]
     lines.append(f"\n{len(people)} people in view · {fps:.1f} frames/s")

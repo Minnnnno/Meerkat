@@ -84,7 +84,7 @@ def draw_live(frame, people, room_zones, cfg, show_feet=False):
         else:
             where = (p["zone"] or "outside zones") + ("" if p.get("sure", True) else "?")   # ? = estimated
         draw_person(img, p, COL.get(p["role"], COL["ignored"]),
-                    f"{('person' if p['role'] == 'unknown' else p['role']).upper()} {p['id']} - {where}", scale, cfg["kp_conf"])
+                    f"{('unsure' if p['role'] == 'unknown' else p['role']).upper()} {p['id']} - {where}", scale, cfg["kp_conf"])
         if show_feet and p.get("point"):
             x, y = int(p["point"][0] * W), int(p["point"][1] * H)
             col = (0, 220, 0) if p.get("sure") else (0, 200, 255)

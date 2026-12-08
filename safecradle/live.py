@@ -232,19 +232,74 @@ class ZoneTracker:
     Steadying: the position is a short running median; someone near the edge of their current zone
     (within zone_margin) stays in it; and a new tracking ID that appears where a person was just lost
     takes over that person's zone and memory (the tracker often renumbers people when legs get hidden).
+
+    Roles (adult / child / "unknown" = unsure): see _role. Only "good" frames count (feet steadily seen,
+    box clear of the picture edge). Each one gives a size: box height / (feet y - horizon y), which stays the
+    same as a person walks nearer or further (flat floor). The horizon is learnt from anyone who walks
+    towards or away from the camera (_refresh); until then the plain box height is used. A person's size is
+    compared with the largest seen this session, and the role only changes when clearly past the threshold.
     """
+
+    REFRESH_EVERY = 10    # updates between re-fitting the horizon and the reference size
+    MIN_DEPTH = 0.05      # feet this close below the horizon give no usable size
+    MIN_SPREAD = 0.15     # a person must cover this much of the picture's height to help find the horizon
 
     def __init__(self, room_zones, cfg):
         self.zones = room_zones or []
         self.cfg = cfg
         self.state = {}
-        self.ref_height = 0.0   # tallest person seen this session (median box height)
+        self.archive = deque(maxlen=200)   # every person's good-frame samples, kept after they are forgotten
+        self.horizon = None                # learnt horizon y (frame fraction), None = not yet known
+        self.ref_size = None               # largest person size seen this session (median over good frames)
+        self._updates = 0
+
+    def _sizes(self, good):
+        """Size of each (feet y, box height) sample, in units that do not depend on distance once the
+        horizon is known."""
+        y, hh = np.asarray(good, float).reshape(-1, 2).T
+        if self.horizon is None:
+            return hh
+        d = y - self.horizon
+        return hh[d > self.MIN_DEPTH] / d[d > self.MIN_DEPTH]
+
+    def _person_size(self, good):
+        s = self._sizes(good) if len(good) else []
+        return float(np.median(s)) if len(s) >= self.cfg["role_min_frames"] else None
+
+    def _refresh(self):
+        """Re-fit the horizon (median over people who covered enough depth) and the reference size."""
+        guesses = []
+        for good in self.archive:
+            if len(good) < self.cfg["role_min_frames"]:
+                continue
+            y, hh = np.asarray(good, float).T
+            if np.ptp(y) < self.MIN_SPREAD:
+                continue
+            m, c = np.polyfit(y, hh, 1)                   # height = m * (y - horizon)
+            if m > 0:
+                y0 = -c / m
+                if -2.0 < y0 < y.min() - 0.02:            # above their feet, and not absurdly far up
+                    guesses.append(y0)
+        self.horizon = float(np.median(guesses)) if guesses else None
+        sizes = [s for s in (self._person_size(g) for g in self.archive) if s is not None]
+        self.ref_size = max(sizes) if sizes else None
 
     def _role(self, st):
-        if len(st["heights"]) < 5:
-            return "child" if self.ref_height and st["height"] < self.cfg["child_ratio"] * self.ref_height \
-                else "unknown"
-        return "child" if st["height"] < self.cfg["child_ratio"] * self.ref_height else "adult"
+        """Sticky role: decided once there are role_min_frames good frames, then changed only when the
+        size ratio is role_margin past child_ratio on the other side. "unknown" until then."""
+        size = self._person_size(st["good"])
+        if size is None or not self.ref_size:
+            return st["role"]
+        r = size / self.ref_size
+        st["role_ratio"] = r
+        thr, m = self.cfg["child_ratio"], self.cfg["role_margin"]
+        if st["role"] == "unknown":
+            st["role"] = "adult" if r >= thr else "child"
+        elif st["role"] == "adult" and r < thr - m:
+            st["role"] = "child"
+        elif st["role"] == "child" and r > thr + m:
+            st["role"] = "adult"
+        return st["role"]
 
     def _handover(self, pid, box, t, present):
         """A new tracking ID right where someone was just lost (the tracker often renumbers people whose
@@ -269,11 +324,15 @@ class ZoneTracker:
         for p in people:
             if p["id"] not in self.state:
                 st = self._handover(p["id"], p["box"], t, present) or {
-                    "heights": deque(maxlen=90), "full": deque(maxlen=90), "zone": _UNSET, "since": t,
+                    "full": deque(maxlen=90), "zone": _UNSET, "since": t,
                     "cand": _UNSET, "cand_since": t, "hist": {}}
                 st.setdefault("ankle_seen", deque(maxlen=5))
                 st.setdefault("pts", deque())
                 st.setdefault("family", None)
+                st.setdefault("role", "unknown")
+                if "good" not in st:                      # (a handed-over state brings its own)
+                    st["good"] = deque(maxlen=90)         # (feet y, box height) from good frames, fractions
+                    self.archive.append(st["good"])
                 self.state[p["id"]] = st
             st = self.state[p["id"]]
             st["last_seen"], st["box"] = t, p["box"]
@@ -283,17 +342,15 @@ class ZoneTracker:
             st["hist"]["usual_height"] = statistics.median(st["full"]) if st["full"] else None
             pt, level, source = estimate_feet(kp, p["box"], st["hist"], cfg, t, w, h)
             box_h = p["box"][3] - p["box"][1]
-            st["heights"].append(box_h)
             st["ankle_seen"].append(source == "ankles")
             steady = source == "ankles" and sum(st["ankle_seen"]) >= 3   # one lucky ankle among guesses is a guess
             if steady:                                    # only steadily seen feet are remembered for later
                 st["full"].append(box_h)
                 remember_feet(st["hist"], kp, t)
+                x1, y1, x2, y2 = p["box"]
+                if x1 > 0.01 * w and y1 > 0.01 * h and x2 < 0.99 * w and y2 < 0.99 * h:   # not cut off
+                    st["good"].append((pt[1], box_h / h))
             remember_torso(st["hist"], kp, t)
-            sizes = st["full"] if len(st["full"]) >= 5 else st["heights"]
-            st["height"] = statistics.median(sizes)
-            if len(sizes) >= 5:
-                self.ref_height = max(self.ref_height, st["height"])
             if source == "ankles" and not steady:        # "sure" only when the feet are seen steadily
                 level = "medium"
             st["sure"] = level == "high"
@@ -342,6 +399,9 @@ class ZoneTracker:
         for pid in [pid for pid, st in self.state.items() if t - st["last_seen"] > cfg["forget_seconds"]]:
             del self.state[pid]
 
+        self._updates += 1
+        if self.ref_size is None or self._updates % self.REFRESH_EVERY == 0:
+            self._refresh()
         out = []
         for p in people:
             st = self.state[p["id"]]
