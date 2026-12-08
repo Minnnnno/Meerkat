@@ -10,7 +10,7 @@ from .extract import extract
 from .render import render
 from .rooms import load_room
 
-EXTRACT_KEYS = ("model", "conf", "imgsz", "frame_stride", "max_seconds")
+EXTRACT_KEYS = ("model", "conf", "imgsz", "frame_stride", "max_seconds", "tracker")
 
 
 def file_hash(path):

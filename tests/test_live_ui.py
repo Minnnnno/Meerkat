@@ -41,6 +41,14 @@ def test_tiles_count_roles():
     assert "2.0 children per adult" in html
 
 
+def test_unsure_tile_only_when_someone_is_unsure_and_teacher_label():
+    assert "unsure" in ui.tiles_html([person(4, "unknown", None)])
+    assert "unsure" not in ui.tiles_html([person(1, "adult", None), person(2, "child", None)])
+    teacher = dict(person(1, "adult", None), tagged=True)
+    assert ui.who(teacher) == "Teacher 1" and ui.who(person(2, "adult", None)) == "Adult 2"
+    assert ">Teacher</span>" in ui.people_html([dict(teacher, since=0.0)], 0.0)
+
+
 def test_zone_cards_show_busy_alerting_and_kind():
     people = [person(1, "child", "Store"), person(2, "adult", "Door")]
     html = ui.zone_cards_html(people, ZONES, alerting={"Store"})

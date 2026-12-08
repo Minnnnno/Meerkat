@@ -18,13 +18,21 @@ SHOULDERS, HIPS, KNEES = [5, 6], [11, 12], [13, 14]
 OUTSIDE = "Outside named zones"
 UNCLEAR = "Zone unclear"   # legs hidden since this person appeared, and no upper-body estimate either
 _UNSET = object()   # "no zone decided yet" (None is a real answer: outside every zone)
+HERE = Path(__file__).resolve().parent
 
 
 # ---------------------------------------------------------------- detection (shared with extract.py)
+def tracker_path(name):
+    """Tracker settings for model.track: a file of that name in safecradle/ (e.g. botsort_reid.yaml), else the
+    name itself (one that ships with ultralytics, e.g. bytetrack.yaml)."""
+    own = HERE / name
+    return str(own) if own.is_file() else name
+
+
 def detect_people(model, frame, cfg):
-    """YOLOv8-pose + ByteTrack on one frame -> [{"id", "box", "kp"}] (kp: 17 x [x, y, conf])."""
+    """YOLOv8-pose + tracking (cfg["tracker"]) on one frame -> [{"id", "box", "kp"}] (kp: 17 x [x, y, conf])."""
     res = model.track(
-        frame, persist=True, tracker="bytetrack.yaml", conf=cfg["conf"],
+        frame, persist=True, tracker=tracker_path(cfg.get("tracker", "bytetrack.yaml")), conf=cfg["conf"],
         imgsz=cfg["imgsz"], classes=[0], verbose=False,
     )[0]
     people = []
@@ -268,7 +276,8 @@ class ZoneTracker:
     """Keeps each tracked person's zone, steadied so standing on a zone edge does not flicker.
 
     update() returns, for every person in the frame:
-        {"id", "role", "zone", "sure", "known", "since", "seconds", "box", "kp", "point", "source"}
+        {"id", "role", "tagged", "zone", "sure", "known", "since", "seconds", "box", "kp", "point", "source"}
+    tagged is True when the role was set by hand (tag()).
     zone is a zone name or None (outside every zone); since is when they entered it.
     known is False while there has never been any position for this person ("zone unclear").
     sure is False when this frame's position is an estimate (ankles hidden; see estimate_feet) or there
@@ -279,7 +288,15 @@ class ZoneTracker:
     (within zone_margin) stays in it; and a new tracking ID that appears where a person was just lost
     takes over that person's zone and memory (the tracker often renumbers people when legs get hidden).
 
-    Roles (adult / child / "unknown" = unsure): see _role. Only "good" frames count (feet steadily seen,
+    Roles: a person tagged by hand (tag(); e.g. the teacher as "adult") always has that role. The tag belongs to
+    the tracking ID, survives this tracker forgetting the person (the ID may come back) and moves with them when
+    they are renumbered (handover). Everyone else depends on cfg["live_roles"]:
+      "tagged" (default): a child. Nobody waits to be sized up, and a child who comes back with a new ID is still
+                          a child; only the teacher needs tagging again if their ID changes.
+      "auto": guessed from body size (adult / child / "unknown" = unsure), as below.
+    Sizes are collected in both modes, so auto can be switched on mid-session and role_ref still learns.
+
+    Size guess (auto): see _role. Only "good" frames count (feet steadily seen,
     box clear of the picture edge). Each one gives a size: box height / (feet y - horizon y), which stays the
     same as a person walks nearer or further (flat floor). The horizon is learnt from anyone who walks
     towards or away from the camera (_refresh); until then the plain box height is used. A person's size is
@@ -299,7 +316,18 @@ class ZoneTracker:
         self.ref_size = None               # size people are compared with (see _refresh)
         self.saved = None                  # adult sizes remembered for this room from earlier sessions
         self._updates = 0
+        self.tags = {}                     # person id -> role set by hand (kept even when the person is forgotten)
         self.use_saved(role_ref)
+
+    def tag(self, pid, role="adult"):
+        """Fix a person's role by hand (e.g. tag the teacher as "adult")."""
+        self.tags[int(pid)] = role
+
+    def untag(self, pid):
+        self.tags.pop(int(pid), None)
+
+    def clear_tags(self):
+        self.tags.clear()
 
     def use_saved(self, role_ref):
         """Start from an adult size remembered for the room (rooms.save_role_ref), or drop it (None).
@@ -339,7 +367,15 @@ class ZoneTracker:
         sizes = [s for s in (self._person_size(g) for g in self.archive) if s is not None]
         self.ref_size = max(sizes) if sizes else None
 
-    def _role(self, st):
+    def _role(self, pid, st):
+        """A tag wins; else "child" in tagged mode; else the size guess (_size_role)."""
+        if pid in self.tags:
+            return self.tags[pid]
+        if self.cfg.get("live_roles", "auto") == "tagged":
+            return "child"
+        return self._size_role(st)
+
+    def _size_role(self, st):
         """Sticky role: decided once there are role_min_frames good frames, then changed only when the
         size ratio is role_margin past child_ratio on the other side. "unknown" until then."""
         size = self._person_size(st["good"])
@@ -371,7 +407,11 @@ class ZoneTracker:
             d = np.hypot(cx - (ob[0] + ob[2]) / 2, top - ob[1])         # head end of the box: stays put
             if d <= 0.6 * max(bw, ow) and (best_d is None or d < best_d):
                 best, best_d = old, d
-        return self.state.pop(best) if best is not None else None
+        if best is None:
+            return None
+        if best in self.tags and pid not in self.tags:   # a hand-set role follows the person
+            self.tags[pid] = self.tags.pop(best)
+        return self.state.pop(best)
 
     def update(self, people, t, w, h):
         cfg = self.cfg
@@ -460,7 +500,7 @@ class ZoneTracker:
         for p in people:
             st = self.state[p["id"]]
             known = st["zone"] is not _UNSET
-            out.append({"id": p["id"], "role": self._role(st), "zone": st["zone"] if known else None,
+            out.append({"id": p["id"], "role": self._role(p["id"], st), "tagged": p["id"] in self.tags, "zone": st["zone"] if known else None,
                         "sure": st["sure"] and known, "known": known,
                         "since": st["since"], "seconds": t - st["since"], "box": p["box"], "kp": p["kp"],
                         "point": st["point"], "source": st["source"]})
@@ -483,7 +523,7 @@ class ZoneAlerts:
     update(people, t) takes ZoneTracker.update's output and returns (active, new): the alerts going on now
     and the ones that started this frame. new is what a phone / watch notifier would send. log keeps every
     alert of the session, newest last (memory only). An alert:
-        {"id", "role", "zone", "kind", "start", "end", "wall"}
+        {"id", "role", "tagged", "zone", "kind", "start", "end", "wall"}
     start / end are tracker times (end None while ongoing); wall is the clock time it started (time.time()).
     A zone is entered only after the tracker's zone_hold, so stepping on a boundary does not alert, and an
     alert ends only once the person has been out of the zone (or out of sight) for end_grace seconds, so a
@@ -521,7 +561,8 @@ class ZoneAlerts:
                 self.active[key] = a
                 self.log.append(a)
                 new.append(a)
-            self.active[key]["role"] = p["role"]   # may become known while it goes on
+            self.active[key]["role"] = p["role"]   # may become known (or be tagged) while it goes on
+            self.active[key]["tagged"] = p.get("tagged", False)
             self.active[key]["seen"] = t
         for key in [k for k, a in self.active.items() if k not in now and t - a["seen"] > self.end_grace]:
             a = self.active.pop(key)                          # left the zone, or out of sight

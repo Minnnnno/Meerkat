@@ -6,6 +6,8 @@ Run the app (streamlit run app.py) and open "Live view" in the sidebar.
 3. Start. Each person is labelled with their zone; the side panel shows counts and zones, and the tabs
    under the video list alerts and people.
 "Edit zones" pauses on the current picture to reshape the room's zones, then carries on.
+Roles: everyone counts as a child unless tagged as the teacher by ID (under the video); "Guess adult/child from
+body size" switches to the size-based guess instead (tags still win).
 Nothing is recorded: frames are only kept in memory while the view is running.
 
 The camera, model and tracker are kept in session state while running, so ticking a checkbox (which
@@ -112,6 +114,20 @@ def end_edit(resume):
     ss.pop("edit_frame", None)   # the picture is only kept while editing
 
 
+def set_tag(role):
+    """Tag button: fix the role of the person ID typed in (role None = remove the tag, "clear" = remove all)."""
+    sess = ss.get("live")
+    if sess is None:
+        return
+    tracker, pid = sess["tracker"], int(ss.tag_id)
+    if role == "clear":
+        tracker.clear_tags()
+    elif role is None:
+        tracker.untag(pid)
+    else:
+        tracker.tag(pid, role)
+
+
 def tabs_changed():
     """Tab picked: nothing to do, but having a callback makes Streamlit remember the tab between refreshes."""
 
@@ -166,7 +182,7 @@ if ss.live_edit:
     e3.caption(":orange[Unsaved changes]" if ss.get("edit_zones_dirty") else "")
     st.stop()
 
-o1, o2, o4, _, o3 = st.columns([1, 1.4, 1.6, 0.8, 1.2], vertical_alignment="center")
+o1, o2, o4, o5, o3 = st.columns([1, 1.4, 1.6, 1.8, 1.2], vertical_alignment="center")
 o1.toggle("Show zones", value=True, key="show_zones", help="Draw the room's zones on the video. "
           "Zones with an alert going on are always drawn.")
 o2.toggle("Show estimated feet", key="show_feet",
@@ -178,6 +194,10 @@ o4.toggle("Sound & notifications", value=True, key="alert_notify",
           help="Beep and show a desktop notification when an alert starts. The browser asks once for "
                "permission after your next click. Notifications work when the app is opened on this computer "
                "(localhost) or over https; otherwise only the beep plays.")
+o5.toggle("Guess adult/child from body size", key="guess_roles",
+          help="Off: everyone counts as a child unless you tag them as the teacher (below the video). "
+               "On: adults and children are told apart by body size once someone is seen whole for about a "
+               "second (\"unsure\" until then). Tags always win.")
 if ss.alert_notify:
     st.html(ui.NOTIFY_SETUP, unsafe_allow_javascript=True)   # runs once per browser tab (it guards itself)
 if o3.button("Clear alerts", icon=":material/delete_sweep:", disabled=not ss.alert_log, width="stretch",
@@ -329,5 +349,22 @@ def live_frame():
             last_fps = now
 
 
+sess = ss.live
+sess["cfg"]["live_roles"] = "auto" if ss.get("guess_roles") else "tagged"   # the tracker reads the same dict
+
 ss.live_page_run = True   # tells live_frame() it is running inside this page run
 live_frame()
+
+t1, t2, t3, t4, t5 = st.columns([1, 1.2, 1.1, 1, 3], vertical_alignment="bottom")
+t1.number_input("Person ID", min_value=0, step=1, key="tag_id",
+                help="The number shown next to the person on the video (also in the People tab).")
+t2.button("Tag as teacher", icon=":material/badge:", width="stretch", on_click=set_tag, args=("adult",))
+if ss.get("guess_roles"):
+    t3.button("Tag as child", icon=":material/child_care:", width="stretch", on_click=set_tag, args=("child",))
+else:
+    t3.button("Untag", width="stretch", on_click=set_tag, args=(None,))
+t4.button("Clear tags", width="stretch", on_click=set_tag, args=("clear",), disabled=not sess["tracker"].tags)
+tags = sess["tracker"].tags
+t5.caption(("Tagged: " + ", ".join(f"{'teacher' if r == 'adult' else r} {i}" for i, r in sorted(tags.items()))
+            if tags else "Nobody tagged yet.")
+           + " A tag stays with the person's ID; if they come back with a new number, tag them again.")

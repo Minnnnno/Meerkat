@@ -8,6 +8,7 @@ from safecradle.live import (OUTSIDE, UNCLEAR, FrameSource, ZoneTracker, body_zo
                              person_feet, visible_kp, zone_summary)
 
 W = H = 100
+AUTO = dict(DEFAULTS, live_roles="auto")   # adult / child guessed from body size (Live view default is "tagged")
 ZONES = [{"id": "a", "name": "Whole room", "rect": [0, 0, 1, 1]},
          {"id": "b", "name": "Reading corner", "rect": [0.0, 0.5, 0.4, 1.0]},
          {"id": "c", "name": "Door", "rect": [0.7, 0.0, 1.0, 0.4]}]
@@ -68,9 +69,9 @@ def roles_of(out):
 
 def test_roles_unsure_then_settle():
     pair = [person(1, 20, 90, height=80), person(2, 60, 90, height=40)]
-    tr = ZoneTracker(ZONES, DEFAULTS)
+    tr = ZoneTracker(ZONES, AUTO)
     assert roles_of(run(tr, [pair] * 6)) == {1: "unknown", 2: "unknown"}    # too few whole-body frames yet
-    tr = ZoneTracker(ZONES, DEFAULTS)
+    tr = ZoneTracker(ZONES, AUTO)
     assert roles_of(run(tr, [pair] * 15)) == {1: "adult", 2: "child"}
 
 
@@ -78,18 +79,18 @@ def test_far_adult_not_child_after_near_adult():
     """Flat floor with the horizon at y = 0.1: height in the picture = size * (feet y - horizon)."""
     def at(pid, x, y, size):
         return person(pid, x, y, height=size * (y - 10))
-    tr = ZoneTracker(ZONES, DEFAULTS)
+    tr = ZoneTracker(ZONES, AUTO)
     walk = [[at(1, 30, 40 + 55 * k / 39, 0.9), at(2, 70, 50 + 40 * k / 39, 0.5)] for k in range(40)]
     run(tr, walk)                                        # adult 1 walks right up to the camera, child 2 too
     out = run(tr, [[at(1, 30, 95, 0.9), at(3, 50, 45, 0.9)]] * 25)    # a second adult stands far back
     assert abs(tr.horizon - 0.1) < 0.01
     assert roles_of(out) == {1: "adult", 3: "adult"}     # was "child": 31 px tall vs the near adult's 76 px
     tr.update([at(2, 70, 90, 0.5)], 10.0, W, H)
-    assert tr._role(tr.state[2]) == "child"
+    assert tr._size_role(tr.state[2]) == "child"
 
 
 def test_role_does_not_flip_near_threshold():
-    tr = ZoneTracker(ZONES, DEFAULTS)
+    tr = ZoneTracker(ZONES, AUTO)
     adult = person(1, 20, 90, height=80)
     frames = [[adult, person(2, 60, 90, height=56)]] * 20           # 0.70 of the adult: child
     frames += [[adult, person(2, 60, 90, height=62)]] * 100         # 0.775: over 0.75 but within the margin
@@ -99,7 +100,7 @@ def test_role_does_not_flip_near_threshold():
 
 
 def test_role_survives_renumbering():
-    tr = ZoneTracker(ZONES[1:], DEFAULTS)
+    tr = ZoneTracker(ZONES[1:], AUTO)
     adult = body(2, 70, 90, h=75)
     run(tr, [[body(1, 20, 80), adult]] * 15)
     behind_table = body(7, 21, 80, show=("shoulders", "hips"), box_bottom=65)   # legs hidden, new number
@@ -114,36 +115,90 @@ def at(pid, x, y, size, horizon=10):
 
 def test_lone_child_needs_a_remembered_adult_size():
     child = [[at(1, 50, 90, 0.4)]] * 15
-    assert roles_of(run(ZoneTracker(ZONES, DEFAULTS), child)) == {1: "adult"}   # alone: compared with itself
+    assert roles_of(run(ZoneTracker(ZONES, AUTO), child)) == {1: "adult"}   # alone: compared with itself
     saved = {"horizon": 0.1, "adult_sizes": [0.88, 0.9, 0.92]}
-    assert roles_of(run(ZoneTracker(ZONES, DEFAULTS, role_ref=saved), child)) == {1: "child"}
-    assert roles_of(run(ZoneTracker(ZONES, DEFAULTS, role_ref=saved), [[at(1, 50, 40, 0.85)]] * 15)) == {1: "adult"}
+    assert roles_of(run(ZoneTracker(ZONES, AUTO, role_ref=saved), child)) == {1: "child"}
+    assert roles_of(run(ZoneTracker(ZONES, AUTO, role_ref=saved), [[at(1, 50, 40, 0.85)]] * 15)) == {1: "adult"}
     no_horizon = {"horizon": None, "adult_sizes": [0.9]}                       # box heights only: not used
-    assert ZoneTracker(ZONES, DEFAULTS, role_ref=no_horizon).saved is None
+    assert ZoneTracker(ZONES, AUTO, role_ref=no_horizon).saved is None
 
 
 def test_role_ref_keeps_clear_adults_only_and_adds_to_the_saved_ones():
-    tr = ZoneTracker(ZONES, DEFAULTS)
+    tr = ZoneTracker(ZONES, AUTO)
     assert tr.role_ref() is None                                               # nothing learnt yet
     run(tr, [[person(1, 20, 90, height=80), person(2, 60, 90, height=40)]] * 15)
     assert tr.role_ref() is None                                               # no horizon: not comparable
     ref = {"horizon": 0.1, "adult_sizes": [0.9]}
-    tr = ZoneTracker(ZONES, DEFAULTS, role_ref=ref)
+    tr = ZoneTracker(ZONES, AUTO, role_ref=ref)
     run(tr, [[at(3, 50, 90, 0.8), at(4, 20, 50, 0.4), at(5, 80, 70, 0.72)]] * 15)
     ref2 = tr.role_ref()                                                       # not the child, nor 0.72 (ratio 0.8 < 0.82)
     assert ref2["horizon"] == 0.1 and [round(v, 6) for v in ref2["adult_sizes"]] == [0.9, 0.8]
-    tr = ZoneTracker(ZONES, DEFAULTS, role_ref=ref)
+    tr = ZoneTracker(ZONES, AUTO, role_ref=ref)
     run(tr, [[at(4, 50, 90, 0.4)]] * 15)                                       # only a child this time
     assert tr.role_ref() == {"horizon": 0.1, "adult_sizes": [0.9]}
 
 
 def test_saved_horizon_is_kept_for_the_session():
-    tr = ZoneTracker(ZONES, DEFAULTS, role_ref={"horizon": 0.1, "adult_sizes": [0.9]})
+    tr = ZoneTracker(ZONES, AUTO, role_ref={"horizon": 0.1, "adult_sizes": [0.9]})
     run(tr, [[at(1, 30, 40 + 55 * k / 39, 0.5)] for k in range(40)])          # would fit a horizon of its own
     assert tr.horizon == 0.1 and tr.ref_size == 0.9
     assert roles_of(tr.update([at(1, 30, 95, 0.5)], 5.0, W, H)) == {1: "child"}
     tr.use_saved(None)                                                         # another camera: start afresh
     assert abs(tr.ref_size - 0.5) < 1e-6 and abs(tr.horizon - 0.1) < 0.01
+
+
+def test_tagged_mode_everyone_is_a_child_until_tagged():
+    tr = ZoneTracker(ZONES, DEFAULTS)                                          # default: live_roles "tagged"
+    pair = [person(1, 20, 90, height=80), person(2, 60, 90, height=40)]
+    out = tr.update(pair, 0.0, W, H)
+    assert roles_of(out) == {1: "child", 2: "child"}                           # no waiting, no "unsure"
+    assert [p["tagged"] for p in out] == [False, False]
+    tr.tag(1)                                                                  # the teacher
+    out = run(tr, [pair] * 15)
+    assert roles_of(out) == {1: "adult", 2: "child"} and out[0]["tagged"]
+    tr.untag(1)
+    assert roles_of(tr.update(pair, 2.0, W, H)) == {1: "child", 2: "child"}
+
+
+def test_tag_overrides_the_size_guess_in_auto_mode():
+    tr = ZoneTracker(ZONES, AUTO)
+    pair = [person(1, 20, 90, height=80), person(2, 60, 90, height=40)]
+    tr.tag(2, "adult")                                                         # a short adult (kneeling)
+    tr.tag(1, "child")
+    assert roles_of(run(tr, [pair] * 15)) == {1: "child", 2: "adult"}
+    tr.clear_tags()
+    assert roles_of(tr.update(pair, 2.0, W, H)) == {1: "adult", 2: "child"}
+
+
+def test_tag_follows_renumbering_and_outlives_forgetting():
+    tr = ZoneTracker(ZONES[1:], DEFAULTS)
+    teacher = body(2, 70, 90, h=75)
+    run(tr, [[body(1, 20, 80), teacher]] * 15)
+    tr.tag(2)
+    renumbered = body(9, 71, 90, h=75, show=("shoulders", "hips"), box_bottom=75)   # legs hidden, new number
+    out = tr.update([body(1, 20, 80), renumbered], 1.5, W, H)
+    assert roles_of(out) == {1: "child", 9: "adult"} and tr.tags == {9: "adult"}
+    tr.update([body(1, 20, 80)], 10.0, W, H)                                   # teacher gone long enough to forget
+    assert 9 not in tr.state
+    assert roles_of(tr.update([body(1, 20, 80), body(9, 70, 90, h=75)], 11.0, W, H))[9] == "adult"   # same ID back
+
+
+def test_detect_people_uses_the_configured_tracker():
+    from safecradle.live import detect_people
+
+    class Fake:
+        def track(self, frame, **kw):
+            self.kw = kw
+
+            class R:
+                boxes = keypoints = None
+            return [R()]
+
+    m = Fake()
+    assert detect_people(m, None, DEFAULTS) == []
+    assert Path(m.kw["tracker"]).is_file() and m.kw["tracker"].endswith("botsort_reid.yaml")
+    detect_people(m, None, dict(DEFAULTS, tracker="bytetrack.yaml"))         # ships with ultralytics
+    assert m.kw["tracker"] == "bytetrack.yaml"
 
 
 def test_forgets_people_after_timeout():
@@ -367,7 +422,9 @@ def test_live_page_edit_zones_saves_room(tmp_path, monkeypatch):
     _clip(tmp_path / "videos" / "c.avi")
     save_room("Room 2", [DOOR], source="clip c.avi")
     at = AppTest.from_file(PAGE).run()
-    assert [c.label for c in at.toggle] == ["Show zones", "Show estimated feet", "Sound & notifications"]
+    assert [c.label for c in at.toggle] == ["Show zones", "Show estimated feet", "Sound & notifications",
+                                            "Guess adult/child from body size"]
+    assert at.toggle(key="guess_roles").value is False   # default: everyone a child unless tagged as teacher
     assert at.toggle(key="alert_notify").value is True   # on by default; its setup script is on the page
     assert any("__safecradle" in h.proto.body for h in at.get("html"))
     [b for b in at.button if b.label == "Edit zones"][0].click().run()
@@ -565,7 +622,7 @@ def test_out_of_bounds_alerts_children_and_unsure_at_once():
     active, new = al.update([seen(1, "Store", 0.0), seen(2, "Store", 0.0, role="adult"),
                              seen(3, "Store", 0.0, role="unknown"), seen(4, "Mat", 50.0)], 1.0, wall=100.0)
     assert sorted(a["id"] for a in new) == [1, 3]               # adults don't count for "children" zones
-    assert new[0] == {"id": 1, "role": "child", "zone": "Store", "kind": "out_of_bounds", "start": 1.0,
+    assert new[0] == {"id": 1, "role": "child", "tagged": False, "zone": "Store", "kind": "out_of_bounds", "start": 1.0,
                       "end": None, "wall": 100.0, "seen": 1.0}
     active, new = al.update([seen(1, "Store", 1.0), seen(3, "Store", 1.0, role="unknown")], 2.0)
     assert len(active) == 2 and new == []                       # still the same alerts, not new ones

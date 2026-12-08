@@ -82,6 +82,13 @@ def draw_person(img, p, col, label, scale, kp_conf, min_y=14):
 FEET_TAG = {"ankles": "A", "carried": "M", "knees": "K", "hips": "H", "shoulders": "S", "box": "B", "line": "L"}
 
 
+def role_tag(p):
+    """Label on the live video: TEACHER (tagged adult), ADULT, CHILD or UNSURE."""
+    if p.get("tagged") and p["role"] == "adult":
+        return "TEACHER"
+    return "UNSURE" if p["role"] == "unknown" else p["role"].upper()
+
+
 def draw_live(frame, people, room_zones, cfg, show_feet=False, alerting=()):
     """One live frame: zones (occupied ones lightly filled, alerting ones red), each person with role and zone.
     show_feet: also mark where each person is taken to stand, tagged with how (FEET_TAG)."""
@@ -96,7 +103,7 @@ def draw_live(frame, people, room_zones, cfg, show_feet=False, alerting=()):
         else:
             where = (p["zone"] or "outside zones") + ("" if p.get("sure", True) else "?")   # ? = estimated
         draw_person(img, p, COL.get(p["role"], COL["ignored"]),
-                    f"{('unsure' if p['role'] == 'unknown' else p['role']).upper()} {p['id']} - {where}", scale, cfg["kp_conf"])
+                    f"{role_tag(p)} {p['id']} - {where}", scale, cfg["kp_conf"])
         if show_feet and p.get("point"):
             x, y = int(p["point"][0] * W), int(p["point"][1] * H)
             col = (0, 220, 0) if p.get("sure") else (0, 200, 255)

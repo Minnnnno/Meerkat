@@ -55,6 +55,9 @@ DEFAULTS = {
     "zone_margin": 0.03,           # stay in the current zone while within this share of the picture of its edge
     "role_min_frames": 10,         # whole-body frames needed before a person is called adult or child ("unsure" until then)
     "role_margin": 0.07,           # once decided, the role only changes when this far past child_ratio on the other side
+    "live_roles": "tagged",        # "tagged": everyone is a child unless tagged as teacher; "auto": guess from body size
+    "tracker": "botsort_reid.yaml",  # tracker settings: a file in safecradle/ (BoT-SORT, long buffer, re-ID) or an
+                                   # ultralytics one such as "bytetrack.yaml" (the old tracker; IDs switch more)
 
     # --- Where people stand when their ankles are hidden (see live.estimate_feet) ---
     "feet_memory": 10.0,           # reuse the last seen feet position for this many seconds

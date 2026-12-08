@@ -109,9 +109,14 @@ def fmt_secs(s):
     return f"{s} s" if s < 60 else f"{s // 60} min {s % 60:02d} s"
 
 
+def role_label(p):
+    """'Teacher' for someone tagged as the adult by hand, else Adult / Child / Unsure."""
+    return "Teacher" if p.get("tagged") and p["role"] == "adult" else ROLE_LABEL.get(p["role"], "Unsure")
+
+
 def who(p):
     """'Child 3' for a person or an alert."""
-    return f"{ROLE_LABEL.get(p['role'], 'Unsure')} {p['id']}"
+    return f"{role_label(p)} {p['id']}"
 
 
 def _ui(inner):
@@ -215,7 +220,8 @@ def tiles_html(people):
     c = count_roles(people)
     tiles = "".join(f'<div class="sc-tile" style="--c:{ROLE_COLOUR[k]}"><div class="sc-n">{c[k]}</div>'
                     f'<div class="sc-l">{label}</div></div>'
-                    for k, label in (("adult", "adults"), ("child", "children"), ("unknown", "unsure")))
+                    for k, label in (("adult", "adults"), ("child", "children"), ("unknown", "unsure"))
+                    if k != "unknown" or c[k])   # nobody is unsure when roles are tagged by hand
     ratio = (f'<div class="sc-ratio">{c["child"] / c["adult"]:.1f} children per adult</div>'
              if c["adult"] and c["child"] else "")
     return _ui(f'<div class="sc-tiles">{tiles}</div>{ratio}')
@@ -267,7 +273,7 @@ def people_html(people, wall0):
         zone = "zone unclear" if not p.get("known", True) else (p["zone"] or "outside zones")
         est = ' <span class="sc-est">feet hidden, estimated</span>' if not p.get("sure", True) else ""
         rows.append(f'<tr><td>{p["id"]}</td><td><span class="sc-chip" style="--c:{ROLE_COLOUR.get(p["role"], "var(--unsure)")}">'
-                    f'{ROLE_LABEL.get(p["role"], "Unsure")}</span></td><td>{escape(zone)}{est}</td>'
+                    f'{role_label(p)}</span></td><td>{escape(zone)}{est}</td>'
                     f'<td>{clock(wall0 + p["since"])}</td></tr>')
     return _ui('<table class="sc-table"><tr><th>ID</th><th>Role</th><th>Zone</th><th>There since</th></tr>'
                + "".join(rows) + "</table>")
