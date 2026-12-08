@@ -132,9 +132,33 @@ def clean_zones(zones):
             pts.pop()
         if len(pts) < 3 or polygon_area(pts) < MIN_AREA:
             continue
-        out.append({"id": str(z.get("id") or f"z{n}"), "name": str(z.get("name") or f"Zone {n}").strip(),
-                    "points": pts})
+        clean = {"id": str(z.get("id") or f"z{n}"), "name": str(z.get("name") or f"Zone {n}").strip(),
+                 "points": pts}
+        settings = alert_settings(z)
+        if settings["kind"] != "normal":                # normal zones stay {"id", "name", "points"}
+            clean.update(settings)
+        out.append(clean)
     return out
+
+
+# ---------------------------------------------------------------- alert zones
+# A zone's kind: "normal" only tracks who is where; "out_of_bounds" alerts as soon as someone is in it;
+# "watch" alerts when someone stays in it for watch_seconds. alert_for says who counts: "children" (children
+# and people not yet known to be adults, so an unsure child is not missed) or "anyone".
+ZONE_KINDS = {"normal": "Normal", "out_of_bounds": "Out of bounds", "watch": "Watch"}
+ALERT_FOR = {"children": "Children", "anyone": "Anyone"}
+WATCH_SECONDS = 10.0
+
+
+def alert_settings(z):
+    """{"kind", "alert_for", "watch_seconds"} of a zone; missing or unknown values get the defaults."""
+    kind = z.get("kind") if z.get("kind") in ZONE_KINDS else "normal"
+    who = z.get("alert_for") if z.get("alert_for") in ALERT_FOR else "children"
+    try:
+        secs = max(0.0, float(z.get("watch_seconds", WATCH_SECONDS)))
+    except (TypeError, ValueError):
+        secs = WATCH_SECONDS
+    return {"kind": kind, "alert_for": who, "watch_seconds": secs}
 
 
 def distance_to_zone(x, y, zone):
@@ -213,16 +237,49 @@ def save_room(name, zones, snapshot=None, source=None, root=ROOMS_DIR):
     """Save zones (and the snapshot they were drawn on, BGR array) under rooms/."""
     js, jpg = room_paths(name, root)
     js.parent.mkdir(parents=True, exist_ok=True)
-    js.write_text(json.dumps({"name": str(name).strip(), "source": source, "zones": clean_zones(zones)}, indent=2),
-                  encoding="utf-8")
+    doc = {"name": str(name).strip(), "source": source, "zones": clean_zones(zones)}
+    old = _read(js)
+    if old.get("role_ref"):                      # the learnt adult size outlives zone edits...
+        doc["role_ref"] = old["role_ref"]
     if snapshot is not None:
         import cv2
+        prev = cv2.imread(str(jpg)) if jpg.exists() else None
+        if prev is not None and shape_mismatch(prev.shape, snapshot.shape):
+            doc.pop("role_ref", None)            # ...but not a change of camera
         cv2.imwrite(str(jpg), snapshot)
+    js.write_text(json.dumps(doc, indent=2), encoding="utf-8")
     return js
 
 
+def _read(js):
+    try:
+        return json.loads(js.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+ROLE_REF_KEEP = 20   # adult sizes remembered per room (the newest)
+
+
+def save_role_ref(name, ref, root=ROOMS_DIR):
+    """Store the adult size learnt in Live view ({"horizon", "adult_sizes"}, see ZoneTracker.role_ref) with a
+    saved room, or forget it (ref=None). Only numbers are stored: no picture, no camera address."""
+    js, _ = room_paths(name, root)
+    doc = _read(js)
+    if not doc:
+        return False
+    if ref and ref.get("adult_sizes"):
+        doc["role_ref"] = {"horizon": ref.get("horizon"),
+                           "adult_sizes": [round(float(v), 5) for v in ref["adult_sizes"]][-ROLE_REF_KEEP:]}
+    else:
+        doc.pop("role_ref", None)
+    js.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+    return True
+
+
 def load_room(name, root=ROOMS_DIR):
-    """{"name", "source", "zones"} or None if there is no such room."""
+    """{"name", "source", "zones"} (+ "role_ref" once Live view has learnt an adult size) or None if there is
+    no such room."""
     js, _ = room_paths(name, root)
     if not js.exists():
         return None

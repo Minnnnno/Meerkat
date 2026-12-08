@@ -127,6 +127,41 @@ def test_roles():
     assert r["roles"]["1"]["role"] == "adult" and r["roles"]["2"]["role"] == "child"
 
 
+HORIZON = 100   # px: on a flat floor, height in the picture = size * (feet y - HORIZON)
+
+
+def standing(pid, x, feet, size, ankles=True):
+    """person() whose ankles are at y = feet px, with the height the floor's perspective gives it."""
+    h = size * (feet - HORIZON)
+    p = person(pid, x, feet - 0.48 * h, h)
+    if not ankles:
+        p["kp"][15] = p["kp"][16] = [0, 0, 0]
+    return p
+
+
+def scenario_far_adult():
+    """Adult 1 walks up to the camera; adult 3 stays far back; child 2 is in between."""
+    def fn(k, t):
+        return [standing(1, 300, 300 + 390 * min(k, 59) / 59, 0.8), standing(2, 600, 600, 0.45),
+                standing(3, 900, 300, 0.8)]
+    return make(100, fn)
+
+
+def test_far_adult_is_not_child():
+    r = run(scenario_far_adult())
+    roles = {k: v["role"] for k, v in r["roles"].items()}
+    assert roles == {"1": "adult", "2": "child", "3": "adult"}   # 3 is only 160 px tall vs 1's 472 px near the camera
+    assert abs(r["horizon"] - HORIZON / 720) < 0.01
+    assert all(v["basis"] == "size" for v in r["roles"].values())
+
+
+def test_role_without_whole_body_falls_back_to_height():
+    raw = make(60, lambda k, t: [person(1, **ADULT), standing(2, 600, 600, 0.45, ankles=False)])
+    r = run(raw)
+    assert r["roles"]["2"]["role"] == "child" and r["roles"]["2"]["basis"] == "height"
+    assert r["roles"]["1"]["basis"] == "size"
+
+
 def test_still_no_events():
     assert run(scenario_still())["events"] == []
 
@@ -274,3 +309,35 @@ if __name__ == "__main__":
                 f(); print("PASS", name)
             except AssertionError as e:
                 print("FAIL", name, e)
+
+
+def test_main_page_shows_a_result(tmp_path, monkeypatch):
+    """Smoke test of app.py's result view with a made-up result (no model, no video decoding)."""
+    import json
+    from streamlit.testing.v1 import AppTest
+    monkeypatch.chdir(tmp_path)
+    out = tmp_path / "runs" / "r"
+    (out / "events").mkdir(parents=True)
+    (out / "annotated.mp4").write_bytes(b"0")
+    (out / "result.json").write_text("{}")
+    roles = {"1": {"role": "adult", "auto": "adult", "height_ratio": 1.0, "basis": "size", "seconds": 5.0, "overridden": False},
+             "2": {"role": "child", "auto": "child", "height_ratio": 0.5, "basis": "size", "seconds": 5.0, "overridden": False}}
+    ev = {"id": 1, "type": "strike", "start": 2.0, "end": 3.0, "peak_t": 2.5, "risk": 80.0, "actor": 1, "target": 2,
+          "zone": "Mat", "zone_sure": True, "frame": 30}
+    result = {"t": [0.0, 1.0, 2.0, 3.0], "risk": [0, 10, 80, 5], "type": ["", "", "strike", ""], "events": [ev],
+              "roles": roles, "notes": [], "wrist_speed": {"1": [0.1, 1.0, 9.0, 0.5]}, "room": "Room 2",
+              "room_zones": [{"id": "m", "name": "Mat", "points": [[0, 0], [1, 0], [1, 1], [0, 1]]}]}
+    app = str(Path(__file__).resolve().parents[1] / "app.py")
+    at = AppTest.from_file(app, default_timeout=30)
+    at.session_state["result"], at.session_state["out"] = result, str(out)
+    at.session_state["cfg"], at.session_state["video"] = dict(DEFAULTS), "clip.mp4"
+    at.run()
+    assert not at.exception
+    assert [t.label for t in at.tabs] == ["Tuning", "People and roles", "Accuracy", "Downloads"]
+    bodies = " ".join(h.proto.body for h in at.get("html"))
+    assert "REVIEW" in bodies and "possible strike" in bodies and "in <b>Mat</b>" in bodies
+    [b for b in at.button if b.label == "Jump to clip"][0].click().run()
+    assert at.session_state["start"] == 0.0                          # 2 s before the event, not below 0
+    at.selectbox(key="role2").select("adult").run()
+    [b for b in at.button if b.label == "Apply roles"][0].click().run()
+    assert at.session_state["overrides"] == {"2": "adult"}

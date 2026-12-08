@@ -3,7 +3,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .rooms import zone_points
+from .rooms import ZONE_KINDS, alert_settings, zone_points
 
 EDGES = [(5, 7), (7, 9), (6, 8), (8, 10), (5, 6), (5, 11), (6, 12), (11, 12),
          (11, 13), (13, 15), (12, 14), (14, 16), (0, 5), (0, 6)]
@@ -34,23 +34,35 @@ def _risk_color(r, thr):
     return (90, 190, 90)
 
 
-def draw_room_zones(img, zones, W, H, top=0, active=()):
-    """Teacher's named zones: thin cyan outline + name. Zones named in `active` get a light fill."""
+def draw_room_zones(img, zones, W, H, top=0, active=(), alerting=()):
+    """Teacher's named zones: thin outline + name, cyan for normal zones and red for alert zones (out of
+    bounds / watch, named with their kind). Zones named in `active` get a light fill; in `alerting`, a red
+    fill and a thick outline."""
     polys = [(z, np.array([[x * W, y * H] for x, y in zone_points(z)], np.int32)) for z in zones]
-    if active:
+    filled = [(z, pts) for z, pts in polys if z["name"] in active or z["name"] in alerting]
+    if filled:
         tint = img.copy()
-        for z, pts in polys:
-            if z["name"] in active:
-                cv2.fillPoly(tint, [pts], ZONE_COL, cv2.LINE_AA)
+        for z, pts in filled:
+            cv2.fillPoly(tint, [pts], RED if z["name"] in alerting else ZONE_COL, cv2.LINE_AA)
         cv2.addWeighted(tint, 0.18, img, 0.82, 0, dst=img)
+        for z, pts in filled:               # alerting zones: a second, stronger red tint
+            if z["name"] in alerting:
+                tint = img.copy()
+                cv2.fillPoly(tint, [pts], RED, cv2.LINE_AA)
+                cv2.addWeighted(tint, 0.22, img, 0.78, 0, dst=img)
     for z, pts in polys:
-        cv2.polylines(img, [pts], True, ZONE_COL, 2 if z["name"] in active else 1, cv2.LINE_AA)
+        kind = alert_settings(z)["kind"]
+        col = ZONE_COL if kind == "normal" else RED
+        width = 4 if z["name"] in alerting else 2 if z["name"] in active else 1
+        cv2.polylines(img, [pts], True, col, width, cv2.LINE_AA)
+        label = z["name"] if kind == "normal" else f"{z['name']} ({ZONE_KINDS[kind].lower()})"
         x, y = min(pts.tolist(), key=lambda p: (p[1], p[0]))   # label on the top-most corner
-        (tw, th), _ = cv2.getTextSize(z["name"], cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
+        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
         x = min(max(x, 0), max(W - tw - 6, 0))
         ty = max(y, top + th + 4)   # clear of any bar along the top
-        cv2.rectangle(img, (x, ty - th - 4), (x + tw + 6, ty + 2), (40, 40, 40), -1)
-        cv2.putText(img, z["name"], (x + 3, ty - 1), cv2.FONT_HERSHEY_SIMPLEX, 0.45, ZONE_COL, 1, cv2.LINE_AA)
+        cv2.rectangle(img, (x, ty - th - 4), (x + tw + 6, ty + 2), RED if z["name"] in alerting else (40, 40, 40), -1)
+        cv2.putText(img, label, (x + 3, ty - 1), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
+                    (255, 255, 255) if z["name"] in alerting else col, 1, cv2.LINE_AA)
 
 
 def draw_person(img, p, col, label, scale, kp_conf, min_y=14):
@@ -70,14 +82,14 @@ def draw_person(img, p, col, label, scale, kp_conf, min_y=14):
 FEET_TAG = {"ankles": "A", "carried": "M", "knees": "K", "hips": "H", "shoulders": "S", "box": "B", "line": "L"}
 
 
-def draw_live(frame, people, room_zones, cfg, show_feet=False):
-    """One live frame: zones (occupied ones lightly filled), each person with role and zone.
+def draw_live(frame, people, room_zones, cfg, show_feet=False, alerting=()):
+    """One live frame: zones (occupied ones lightly filled, alerting ones red), each person with role and zone.
     show_feet: also mark where each person is taken to stand, tagged with how (FEET_TAG)."""
     h, w = frame.shape[:2]
     scale = min(1.0, cfg["render_width"] / max(w, 1))
     W, H = int(w * scale), int(h * scale)
     img = cv2.resize(frame, (W, H)) if scale != 1.0 else frame.copy()
-    draw_room_zones(img, room_zones, W, H, active={p["zone"] for p in people if p["zone"]})
+    draw_room_zones(img, room_zones, W, H, active={p["zone"] for p in people if p["zone"]}, alerting=alerting)
     for p in people:
         if not p.get("known", True):
             where = "zone unclear"                     # legs hidden since first seen, no estimate possible

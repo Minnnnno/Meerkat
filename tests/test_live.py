@@ -3,7 +3,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from safecradle.config import DEFAULTS  # noqa: E402
-from safecradle.live import (OUTSIDE, UNCLEAR, ZoneTracker, body_zone, estimate_feet, parse_source,  # noqa: E402
+from safecradle.live import (OUTSIDE, UNCLEAR, FrameSource, ZoneTracker, body_zone, count_roles, estimate_feet,  # noqa: E402
+                             parse_source,
                              person_feet, visible_kp, zone_summary)
 
 W = H = 100
@@ -104,6 +105,45 @@ def test_role_survives_renumbering():
     behind_table = body(7, 21, 80, show=("shoulders", "hips"), box_bottom=65)   # legs hidden, new number
     out = tr.update([behind_table, adult], 1.5, W, H)
     assert roles_of(out) == {7: "child", 2: "adult"}
+
+
+def at(pid, x, y, size, horizon=10):
+    """Someone of `size` with feet at (x, y) px on a flat floor whose horizon is at y = horizon px."""
+    return person(pid, x, y, height=size * (y - horizon))
+
+
+def test_lone_child_needs_a_remembered_adult_size():
+    child = [[at(1, 50, 90, 0.4)]] * 15
+    assert roles_of(run(ZoneTracker(ZONES, DEFAULTS), child)) == {1: "adult"}   # alone: compared with itself
+    saved = {"horizon": 0.1, "adult_sizes": [0.88, 0.9, 0.92]}
+    assert roles_of(run(ZoneTracker(ZONES, DEFAULTS, role_ref=saved), child)) == {1: "child"}
+    assert roles_of(run(ZoneTracker(ZONES, DEFAULTS, role_ref=saved), [[at(1, 50, 40, 0.85)]] * 15)) == {1: "adult"}
+    no_horizon = {"horizon": None, "adult_sizes": [0.9]}                       # box heights only: not used
+    assert ZoneTracker(ZONES, DEFAULTS, role_ref=no_horizon).saved is None
+
+
+def test_role_ref_keeps_clear_adults_only_and_adds_to_the_saved_ones():
+    tr = ZoneTracker(ZONES, DEFAULTS)
+    assert tr.role_ref() is None                                               # nothing learnt yet
+    run(tr, [[person(1, 20, 90, height=80), person(2, 60, 90, height=40)]] * 15)
+    assert tr.role_ref() is None                                               # no horizon: not comparable
+    ref = {"horizon": 0.1, "adult_sizes": [0.9]}
+    tr = ZoneTracker(ZONES, DEFAULTS, role_ref=ref)
+    run(tr, [[at(3, 50, 90, 0.8), at(4, 20, 50, 0.4), at(5, 80, 70, 0.72)]] * 15)
+    ref2 = tr.role_ref()                                                       # not the child, nor 0.72 (ratio 0.8 < 0.82)
+    assert ref2["horizon"] == 0.1 and [round(v, 6) for v in ref2["adult_sizes"]] == [0.9, 0.8]
+    tr = ZoneTracker(ZONES, DEFAULTS, role_ref=ref)
+    run(tr, [[at(4, 50, 90, 0.4)]] * 15)                                       # only a child this time
+    assert tr.role_ref() == {"horizon": 0.1, "adult_sizes": [0.9]}
+
+
+def test_saved_horizon_is_kept_for_the_session():
+    tr = ZoneTracker(ZONES, DEFAULTS, role_ref={"horizon": 0.1, "adult_sizes": [0.9]})
+    run(tr, [[at(1, 30, 40 + 55 * k / 39, 0.5)] for k in range(40)])          # would fit a horizon of its own
+    assert tr.horizon == 0.1 and tr.ref_size == 0.9
+    assert roles_of(tr.update([at(1, 30, 95, 0.5)], 5.0, W, H)) == {1: "child"}
+    tr.use_saved(None)                                                         # another camera: start afresh
+    assert abs(tr.ref_size - 0.5) < 1e-6 and abs(tr.horizon - 0.1) < 0.01
 
 
 def test_forgets_people_after_timeout():
@@ -236,7 +276,8 @@ def test_page_prefills_source_from_room(tmp_path, monkeypatch):
     at = AppTest.from_file(PAGE).run()
     assert not at.exception
     assert at.text_input[0].value == "1"
-    assert "Mat" in at.caption[-1].value
+    bodies = [h.proto.body for h in at.get("html")]
+    assert any("READY" in b for b in bodies) and any("Mat" in b for b in bodies)
     at.selectbox[0].select("Room 3").run()
     assert at.text_input[0].value == str(Path("videos") / "a.mp4")
     assert "no zones" in at.warning[0].value
@@ -281,17 +322,79 @@ DOOR = {"id": "a", "name": "Door", "points": [[0, 0], [0.5, 0], [0.5, 0.5], [0, 
 MAT = {"id": "b", "name": "Mat", "points": [[0.5, 0.5], [1, 0.5], [1, 1], [0.5, 1]]}
 
 
-def test_setup_page_coverage_show_and_start_over(tmp_path, monkeypatch):
+def test_setup_page_coverage_and_start_over(tmp_path, monkeypatch):
     at = _setup_page(tmp_path, monkeypatch, [DOOR, MAT])
     assert not at.exception
     assert any("Zones cover 50% of the picture" in c.value for c in at.caption)
     assert any("Your 2 zones are kept" in c.value for c in at.caption)
-    at.button(key="show_b").click().run()
-    assert at.session_state["focus"] == {"id": "b", "n": 1}
-    at.button(key="show_b").click().run()
-    assert at.session_state["focus"]["n"] == 2                        # clicking again flashes it again
+    assert not [b for b in at.button if b.label == "📍"]               # "show this zone" button was removed
+    at.button(key="zones_del_b").click().run()
+    assert at.session_state["zones"] == [DOOR]
     [b for b in at.button if b.label == "Start over"][0].click().run()
     assert at.session_state["zones"] == []
+
+
+def _clip(path, w=128, h=72):
+    import cv2
+    import numpy as np
+    path.parent.mkdir(exist_ok=True)
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 5, (w, h))
+    for _ in range(3):
+        out.write(np.zeros((h, w, 3), np.uint8))
+    out.release()
+
+
+def test_live_page_forget_adult_size(tmp_path, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    from safecradle.rooms import load_room, save_role_ref, save_room
+    monkeypatch.chdir(tmp_path)
+    save_room("Room 2", [{"name": "Mat", "rect": [0, 0, 0.5, 0.5]}], source="webcam 1")
+    at = AppTest.from_file(PAGE).run()
+    assert not [b for b in at.button if b.label == "Forget adult size"]
+    save_role_ref("Room 2", {"horizon": None, "adult_sizes": [0.8, 0.82]})
+    at = AppTest.from_file(PAGE).run()
+    assert any("from 2 adults" in c.value for c in at.caption)
+    [b for b in at.button if b.label == "Forget adult size"][0].click().run()
+    assert not at.exception
+    assert "role_ref" not in load_room("Room 2")
+    assert at.toast and "Forgot" in at.toast[0].value
+
+
+def test_live_page_edit_zones_saves_room(tmp_path, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    from safecradle.rooms import load_room, save_room
+    monkeypatch.chdir(tmp_path)
+    _clip(tmp_path / "videos" / "c.avi")
+    save_room("Room 2", [DOOR], source="clip c.avi")
+    at = AppTest.from_file(PAGE).run()
+    assert [c.label for c in at.toggle] == ["Show zones", "Show estimated feet", "Sound & notifications"]
+    assert at.toggle(key="alert_notify").value is True   # on by default; its setup script is on the page
+    assert any("__safecradle" in h.proto.body for h in at.get("html"))
+    [b for b in at.button if b.label == "Edit zones"][0].click().run()
+    assert not at.exception
+    assert at.session_state["live_edit"] and at.session_state["edit_zones"] == [DOOR]
+    at.session_state["edit_zones"] = [DOOR, MAT]                       # as if drawn in the editor
+    at.run()
+    [b for b in at.button if b.label == "Save"][0].click().run()
+    assert not at.exception and not at.session_state["live_edit"]
+    assert [z["name"] for z in load_room("Room 2")["zones"]] == ["Door", "Mat"]
+    assert "Saved 2 zones" in at.toast[0].value
+    assert (tmp_path / "rooms" / "Room_2.jpg").exists()               # snapshot replaced by the camera's picture
+
+
+def test_live_page_edit_zones_cancel_keeps_room(tmp_path, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    from safecradle.rooms import load_room, save_room
+    monkeypatch.chdir(tmp_path)
+    _clip(tmp_path / "videos" / "c.avi")
+    save_room("Room 2", [DOOR], source="clip c.avi")
+    at = AppTest.from_file(PAGE).run()
+    [b for b in at.button if b.label == "Edit zones"][0].click().run()
+    at.session_state["edit_zones"] = []
+    at.run()
+    [b for b in at.button if b.label == "Cancel"][0].click().run()
+    assert not at.session_state["live_edit"]
+    assert load_room("Room 2")["zones"] == [DOOR]
 
 
 def test_setup_page_warns_when_new_picture_has_another_shape(tmp_path, monkeypatch):
@@ -417,3 +520,110 @@ def test_body_zone_needs_a_real_share():
     assert body_zone(kp, behind_bed()["box"], (0.15, 0.445), [STRIP], W, H, DEFAULTS) == "Blindspot"
     tiny = dict(DEFAULTS, body_min=0.9)
     assert body_zone(kp, behind_bed()["box"], (0.15, 0.445), [STRIP], W, H, tiny) is None
+
+
+def test_count_roles():
+    people = [{"role": "adult"}, {"role": "child"}, {"role": "child"}, {"role": "unknown"}]
+    assert count_roles(people) == {"adult": 1, "child": 2, "unknown": 1}
+    assert count_roles([]) == {"adult": 0, "child": 0, "unknown": 0}
+
+
+def test_frame_source_closes_itself_when_left(tmp_path):
+    import time
+    import cv2
+    import numpy as np
+    clip = tmp_path / "c.avi"
+    out = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"MJPG"), 10, (32, 24))
+    for _ in range(5):
+        out.write(np.zeros((24, 32, 3), np.uint8))
+    out.release()
+    src = FrameSource(str(clip), idle_close=0.3)
+    assert src.read()[0] is not None
+    time.sleep(1.2)                                   # nobody reading: the page was left
+    assert src.closed and src.read() == (None, None)
+    src.close()                                       # closing again is harmless
+
+
+# ---------------------------------------------------------------- alert zones
+def seen(pid, zone, seconds, role="child", known=True):
+    """A person as ZoneTracker.update gives it: in `zone` for `seconds`."""
+    return {"id": pid, "role": role, "zone": zone, "seconds": seconds, "known": known}
+
+
+def alert_room():
+    from safecradle.rooms import clean_zones
+    pts = [[0, 0], [0.5, 0], [0.5, 0.5], [0, 0.5]]
+    return clean_zones([{"id": "o", "name": "Store", "points": pts, "kind": "out_of_bounds"},
+                        {"id": "w", "name": "Door", "points": pts, "kind": "watch", "watch_seconds": 10,
+                         "alert_for": "anyone"},
+                        {"id": "n", "name": "Mat", "points": pts}])
+
+
+def test_out_of_bounds_alerts_children_and_unsure_at_once():
+    from safecradle.live import ZoneAlerts
+    al = ZoneAlerts(alert_room())
+    active, new = al.update([seen(1, "Store", 0.0), seen(2, "Store", 0.0, role="adult"),
+                             seen(3, "Store", 0.0, role="unknown"), seen(4, "Mat", 50.0)], 1.0, wall=100.0)
+    assert sorted(a["id"] for a in new) == [1, 3]               # adults don't count for "children" zones
+    assert new[0] == {"id": 1, "role": "child", "zone": "Store", "kind": "out_of_bounds", "start": 1.0,
+                      "end": None, "wall": 100.0, "seen": 1.0}
+    active, new = al.update([seen(1, "Store", 1.0), seen(3, "Store", 1.0, role="unknown")], 2.0)
+    assert len(active) == 2 and new == []                       # still the same alerts, not new ones
+
+
+def test_watch_zone_waits_and_counts_anyone():
+    from safecradle.live import ZoneAlerts
+    al = ZoneAlerts(alert_room())
+    assert al.update([seen(2, "Door", 9.0, role="adult")], 9.0)[1] == []
+    active, new = al.update([seen(2, "Door", 10.0, role="adult")], 10.0)
+    assert [a["kind"] for a in new] == ["watch"]
+
+
+def test_alert_ends_after_grace_and_log_keeps_it():
+    from safecradle.live import ZoneAlerts
+    log = []
+    al = ZoneAlerts(alert_room(), log=log)
+    al.update([seen(1, "Store", 0.0)], 0.0)
+    assert al.update([], 1.5)[0]                                # missed for 1.5 s: still going (grace 2 s)
+    al.update([seen(1, "Store", 2.0)], 2.0)
+    assert al.update([], 3.0)[0]
+    active, _ = al.update([seen(1, "Mat", 5.0)], 4.5)          # out of the zone for 2.5 s: ended
+    assert active == [] and len(log) == 1 and log[0]["end"] == 2.0
+    _, new = al.update([seen(1, "Store", 0.0)], 6.0)            # back in: a new alert
+    assert len(new) == 1 and len(log) == 2
+
+
+def test_no_alert_without_alert_zones_or_unknown_position():
+    from safecradle.live import ZoneAlerts
+    assert ZoneAlerts(ZONES).update([seen(1, "Door", 99.0)], 1.0) == ([], [])     # old rooms: all normal
+    al = ZoneAlerts(alert_room())
+    assert al.update([seen(1, "Store", 5.0, known=False)], 1.0) == ([], [])
+
+
+def test_setup_page_zone_kind_settings(tmp_path, monkeypatch):
+    at = _setup_page(tmp_path, monkeypatch, [DOOR, MAT])
+    at.selectbox(key="zones_kind_a").select("watch").run()
+    assert not at.exception
+    assert at.session_state["zones"][0]["kind"] == "watch"
+    at.number_input(key="zones_watch_seconds_a").set_value(4.0).run()
+    at.selectbox(key="zones_alert_for_a").select("anyone").run()
+    assert {k: at.session_state["zones"][0][k] for k in ("kind", "alert_for", "watch_seconds")} == \
+        {"kind": "watch", "alert_for": "anyone", "watch_seconds": 4.0}
+    assert "kind" not in at.session_state["zones"][1]
+    at.selectbox(key="zones_kind_a").select("normal").run()
+    assert "kind" not in at.session_state["zones"][0]
+
+
+def test_editor_changes_keep_alert_settings(monkeypatch):
+    """The browser editor sends back only ids, names and outlines: settings must come back by id."""
+    import types
+    from safecradle import zone_editor
+    state = {"zones": [dict(DOOR, kind="out_of_bounds", alert_for="anyone", watch_seconds=10.0)]}
+    moved = [{"id": "a", "name": "Door", "points": [[0, 0], [0.6, 0], [0.6, 0.5], [0, 0.5]]},
+             {"id": "new", "name": "Zone 2", "points": [[0.6, 0.6], [1, 0.6], [1, 1], [0.6, 1]]}]
+    state["zones_editor"] = {"zones": moved}
+    monkeypatch.setattr(zone_editor, "st", types.SimpleNamespace(session_state=state))
+    zone_editor._on_zones_change("zones")
+    assert state["zones"][0]["kind"] == "out_of_bounds" and state["zones"][0]["points"][1] == [0.6, 0]
+    assert "kind" not in state["zones"][1] and state["zones_dirty"]
+

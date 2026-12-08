@@ -217,6 +217,52 @@ def person_feet(p, kp_conf, w, h):
     return feet_point(xy, p["box"], w, h)
 
 
+# ---------------------------------------------------------------- body size (adult / child), shared with analyze.py
+# A "good" sample is (feet y, box height) in frame fractions, from a frame with the feet steadily seen and the
+# box clear of the picture edge. On a flat floor, height in the picture = size * (feet y - horizon y), so once
+# the horizon is known, size does not change as a person walks nearer or further.
+MIN_DEPTH = 0.05      # feet this close below the horizon give no usable size
+MIN_SPREAD = 0.15     # a person must cover this much of the picture's height to help find the horizon
+
+
+def fit_horizon(groups, min_frames, min_spread=MIN_SPREAD):
+    """Horizon y (frame fraction) from each person's good samples: median over the people who walked far
+    enough towards or away from the camera, or None if nobody did."""
+    guesses = []
+    for good in groups:
+        if len(good) < min_frames:
+            continue
+        y, hh = np.asarray(good, float).T
+        if np.ptp(y) < min_spread:
+            continue
+        m, c = np.polyfit(y, hh, 1)                   # height = m * (y - horizon)
+        if m > 0:
+            y0 = -c / m
+            if -2.0 < y0 < y.min() - 0.02:            # above their feet, and not absurdly far up
+                guesses.append(y0)
+    return float(np.median(guesses)) if guesses else None
+
+
+def sizes_of(good, horizon, min_depth=MIN_DEPTH):
+    """Size of each good sample: box height / (feet y - horizon), or the plain box height without a horizon."""
+    y, hh = np.asarray(good, float).reshape(-1, 2).T
+    if horizon is None:
+        return hh
+    d = y - horizon
+    return hh[d > min_depth] / d[d > min_depth]
+
+
+def person_size(good, horizon, min_frames):
+    """Median size over a person's good samples, or None with fewer than min_frames usable ones."""
+    s = sizes_of(good, horizon) if len(good) else []
+    return float(np.median(s)) if len(s) >= min_frames else None
+
+
+def clear_of_edge(box, w, h, margin=0.01):
+    x1, y1, x2, y2 = box
+    return x1 > margin * w and y1 > margin * h and x2 < (1 - margin) * w and y2 < (1 - margin) * h
+
+
 # ---------------------------------------------------------------- zone tracking
 class ZoneTracker:
     """Keeps each tracked person's zone, steadied so standing on a zone edge does not flicker.
@@ -237,50 +283,59 @@ class ZoneTracker:
     box clear of the picture edge). Each one gives a size: box height / (feet y - horizon y), which stays the
     same as a person walks nearer or further (flat floor). The horizon is learnt from anyone who walks
     towards or away from the camera (_refresh); until then the plain box height is used. A person's size is
-    compared with the largest seen this session, and the role only changes when clearly past the threshold.
+    compared with the room's remembered adult size (role_ref: median of adults from earlier sessions, with the
+    horizon they were measured against) or, without one, the largest seen this session. The role only changes
+    when clearly past the threshold.
     """
 
     REFRESH_EVERY = 10    # updates between re-fitting the horizon and the reference size
-    MIN_DEPTH = 0.05      # feet this close below the horizon give no usable size
-    MIN_SPREAD = 0.15     # a person must cover this much of the picture's height to help find the horizon
 
-    def __init__(self, room_zones, cfg):
+    def __init__(self, room_zones, cfg, role_ref=None):
         self.zones = room_zones or []
         self.cfg = cfg
         self.state = {}
         self.archive = deque(maxlen=200)   # every person's good-frame samples, kept after they are forgotten
         self.horizon = None                # learnt horizon y (frame fraction), None = not yet known
-        self.ref_size = None               # largest person size seen this session (median over good frames)
+        self.ref_size = None               # size people are compared with (see _refresh)
+        self.saved = None                  # adult sizes remembered for this room from earlier sessions
         self._updates = 0
+        self.use_saved(role_ref)
 
-    def _sizes(self, good):
-        """Size of each (feet y, box height) sample, in units that do not depend on distance once the
-        horizon is known."""
-        y, hh = np.asarray(good, float).reshape(-1, 2).T
-        if self.horizon is None:
-            return hh
-        d = y - self.horizon
-        return hh[d > self.MIN_DEPTH] / d[d > self.MIN_DEPTH]
+    def use_saved(self, role_ref):
+        """Start from an adult size remembered for the room (rooms.save_role_ref), or drop it (None).
+        Its sizes were measured against its horizon, so that horizon is kept for the session (not re-fitted).
+        One without a horizon is ignored: plain box heights mostly say how near the camera someone stood."""
+        ref = role_ref or {}
+        sizes = [float(v) for v in ref.get("adult_sizes") or [] if v and v > 0]
+        self.saved = {"horizon": ref["horizon"], "adult_sizes": sizes} if sizes and ref.get("horizon") is not None else None
+        self.horizon = self.saved["horizon"] if self.saved else None
+        self.ref_size = float(np.median(sizes)) if sizes else None
+        if self.archive:
+            self._refresh()
+
+    def role_ref(self):
+        """What to remember for the room after this session: the horizon used and the sizes of the people
+        clearly adult-sized (past child_ratio + role_margin; the newest rooms.ROLE_REF_KEEP are kept by
+        save_role_ref). None if nothing was learnt, or no horizon was known (sizes not comparable then)."""
+        if not self.ref_size or self.horizon is None:
+            return None
+        sizes = [s for s in (self._person_size(g) for g in self.archive) if s is not None]
+        thr = self.cfg["child_ratio"] + self.cfg["role_margin"]
+        adults = [s for s in sizes if s / self.ref_size >= thr]
+        old = self.saved["adult_sizes"] if self.saved else []
+        if not adults:
+            return self.saved
+        return {"horizon": self.horizon, "adult_sizes": old + adults}
 
     def _person_size(self, good):
-        s = self._sizes(good) if len(good) else []
-        return float(np.median(s)) if len(s) >= self.cfg["role_min_frames"] else None
+        return person_size(good, self.horizon, self.cfg["role_min_frames"])
 
     def _refresh(self):
-        """Re-fit the horizon (median over people who covered enough depth) and the reference size."""
-        guesses = []
-        for good in self.archive:
-            if len(good) < self.cfg["role_min_frames"]:
-                continue
-            y, hh = np.asarray(good, float).T
-            if np.ptp(y) < self.MIN_SPREAD:
-                continue
-            m, c = np.polyfit(y, hh, 1)                   # height = m * (y - horizon)
-            if m > 0:
-                y0 = -c / m
-                if -2.0 < y0 < y.min() - 0.02:            # above their feet, and not absurdly far up
-                    guesses.append(y0)
-        self.horizon = float(np.median(guesses)) if guesses else None
+        """Re-fit the horizon (median over people who covered enough depth) and the reference size: the
+        median remembered adult size of the room if there is one, else the largest person seen this session."""
+        if self.saved:
+            return
+        self.horizon = fit_horizon(self.archive, self.cfg["role_min_frames"])
         sizes = [s for s in (self._person_size(g) for g in self.archive) if s is not None]
         self.ref_size = max(sizes) if sizes else None
 
@@ -347,8 +402,7 @@ class ZoneTracker:
             if steady:                                    # only steadily seen feet are remembered for later
                 st["full"].append(box_h)
                 remember_feet(st["hist"], kp, t)
-                x1, y1, x2, y2 = p["box"]
-                if x1 > 0.01 * w and y1 > 0.01 * h and x2 < 0.99 * w and y2 < 0.99 * h:   # not cut off
+                if clear_of_edge(p["box"], w, h):         # not cut off by the picture edge
                     st["good"].append((pt[1], box_h / h))
             remember_torso(st["hist"], kp, t)
             if source == "ankles" and not steady:        # "sure" only when the feet are seen steadily
@@ -423,6 +477,66 @@ def zone_summary(people, room_zones):
     return out
 
 
+class ZoneAlerts:
+    """Alerts for people in out-of-bounds and watch zones (see rooms.alert_settings).
+
+    update(people, t) takes ZoneTracker.update's output and returns (active, new): the alerts going on now
+    and the ones that started this frame. new is what a phone / watch notifier would send. log keeps every
+    alert of the session, newest last (memory only). An alert:
+        {"id", "role", "zone", "kind", "start", "end", "wall"}
+    start / end are tracker times (end None while ongoing); wall is the clock time it started (time.time()).
+    A zone is entered only after the tracker's zone_hold, so stepping on a boundary does not alert, and an
+    alert ends only once the person has been out of the zone (or out of sight) for end_grace seconds, so a
+    missed detection or two does not end it and start it again.
+    """
+
+    def __init__(self, room_zones, end_grace=2.0, log=None):
+        self.end_grace = end_grace
+        from .rooms import alert_settings
+        self.zones = {}
+        for z in room_zones or []:
+            s = alert_settings(z)
+            if s["kind"] != "normal":
+                self.zones[z["name"]] = s
+        self.active = {}   # (person id, zone name) -> alert
+        self.log = [] if log is None else log   # pass a list to keep one log across restarts
+
+    def _counts(self, p, s):
+        return s["alert_for"] == "anyone" or p["role"] in ("child", "unknown")
+
+    def update(self, people, t, wall=None):
+        wall = time.time() if wall is None else wall
+        now, new = set(), []
+        for p in people:
+            s = self.zones.get(p["zone"])
+            if s is None or not p.get("known", True) or not self._counts(p, s):
+                continue
+            if s["kind"] == "watch" and p["seconds"] < s["watch_seconds"]:
+                continue
+            key = (p["id"], p["zone"])
+            now.add(key)
+            if key not in self.active:
+                a = {"id": p["id"], "role": p["role"], "zone": p["zone"], "kind": s["kind"],
+                     "start": t, "end": None, "wall": wall}
+                self.active[key] = a
+                self.log.append(a)
+                new.append(a)
+            self.active[key]["role"] = p["role"]   # may become known while it goes on
+            self.active[key]["seen"] = t
+        for key in [k for k, a in self.active.items() if k not in now and t - a["seen"] > self.end_grace]:
+            a = self.active.pop(key)                          # left the zone, or out of sight
+            a["end"] = a.pop("seen")
+        return list(self.active.values()), new
+
+
+def count_roles(people):
+    """{"adult": n, "child": n, "unknown": n} for people from ZoneTracker.update ("unknown" = unsure)."""
+    out = {"adult": 0, "child": 0, "unknown": 0}
+    for p in people:
+        out[p["role"] if p["role"] in out else "unknown"] += 1
+    return out
+
+
 # ---------------------------------------------------------------- camera / file input
 def parse_source(source):
     """"0" -> webcam 0, an existing file -> video file, anything else -> stream URL."""
@@ -440,9 +554,11 @@ class FrameSource:
     Live sources are read on a background thread that keeps only the newest frame, so a slow
     model drops frames instead of falling further and further behind the room.
     read() -> (frame, t) with t in seconds (wall clock for live, video time for files), or (None, None).
+    idle_close: close by itself when read() has not been called for this many seconds (e.g. the page
+    showing it was left), so a camera is never held open with nobody watching. closed tells if it did.
     """
 
-    def __init__(self, source):
+    def __init__(self, source, idle_close=None):
         import cv2
         src, self.live = parse_source(source)
         self.cap = cv2.VideoCapture(src)
@@ -454,9 +570,20 @@ class FrameSource:
         self.t0 = time.monotonic()
         self._frame, self._new, self._ok = None, threading.Event(), True
         self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self.closed = False
+        self._last_read = time.monotonic()
         if self.live:
             self._thread = threading.Thread(target=self._reader, daemon=True)
             self._thread.start()
+        if idle_close:
+            threading.Thread(target=self._watchdog, args=(idle_close,), daemon=True).start()
+
+    def _watchdog(self, idle):
+        while not self._stop.wait(0.5):
+            if time.monotonic() - self._last_read > idle:
+                self.close()
+                return
 
     def _reader(self):
         fails = 0
@@ -475,19 +602,26 @@ class FrameSource:
                 time.sleep(0.02)
 
     def read(self, timeout=5.0):
+        self._last_read = time.monotonic()
         if not self.live:
-            ok, f = self.cap.read()
+            with self._lock:
+                ok, f = (False, None) if self.closed else self.cap.read()
             if not ok:
                 return None, None
             self.idx += 1
             return f, (self.idx - 1) / self.fps
-        if not self._new.wait(timeout) or not self._ok:
+        if self.closed or not self._new.wait(timeout) or not self._ok:
             return None, None
         self._new.clear()
         return self._frame, time.monotonic() - self.t0
 
     def close(self):
-        self._stop.set()
-        if self.live:
+        with self._lock:
+            if self.closed:
+                return
+            self.closed = True
+            self._stop.set()
+        if self.live and self._thread is not threading.current_thread():
             self._thread.join(timeout=1.0)
-        self.cap.release()
+        with self._lock:
+            self.cap.release()

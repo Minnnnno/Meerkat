@@ -7,6 +7,7 @@ import cv2
 import pandas as pd
 import streamlit as st
 
+from safecradle import live_ui as ui
 from safecradle.analyze import analyze
 from safecradle.config import DEFAULTS
 from safecradle.pipeline import get_raw, load_zones, room_zones_for, run_dir, save_zones
@@ -20,11 +21,7 @@ ss = st.session_state
 ss.setdefault("start", 0)
 ss.setdefault("overrides", {})
 
-st.markdown("""<style>
-.block-container{padding-top:1.4rem}
-.ev{border:1px solid #ddd;border-radius:10px;padding:10px 12px;margin-bottom:10px}
-.big{font-size:30px;font-weight:700}
-</style>""", unsafe_allow_html=True)
+st.html(ui.CSS + "<style>.block-container{padding-top:1.4rem}</style>")
 st.title("SafeCradle")
 st.caption("Preschool CCTV review assistant: flags possible rough contact and climbing on furniture "
            "for the principal to review. Prototype; flags are not verdicts.")
@@ -101,8 +98,11 @@ if video_path is not None:
             if zones != saved:
                 save_zones(video_path, zones)
 
-go = st.button("Analyse video", type="primary", disabled=video_path is None)
-redo = st.button("Re-run detection with current settings / roles", disabled="raw" not in ss)
+g1, g2, _ = st.columns([1.2, 2.2, 3])
+go = g1.button("Analyse video", icon=":material/play_arrow:", type="primary", disabled=video_path is None,
+               width="stretch")
+redo = g2.button("Re-run detection with current settings / roles", icon=":material/refresh:",
+                 disabled="raw" not in ss, width="stretch")
 
 if go or redo:
     if go:
@@ -128,8 +128,8 @@ if go or redo:
         bar.empty(); st.exception(e); st.stop()
 
 if "result" not in ss:
-    st.info("Upload a video and press **Analyse video**. Staged clips only: a teammate kneeling or sitting "
-            "plays the child, and no real contact.")
+    st.html(ui.empty_review_html())
+    st.html(ui.safeguards_html())
     st.stop()
 
 res, out, rcfg = ss.result, Path(ss.out), ss.cfg
@@ -137,39 +137,30 @@ for n in res["notes"]:
     st.warning(n)
 
 # ------------------------------------------------------------ summary + player
+roles = res["roles"]
+n_ad = sum(r["role"] == "adult" for r in roles.values())
+n_ch = sum(r["role"] == "child" for r in roles.values())
+n_people = sum(r["role"] != "ignored" for r in roles.values())
+seconds = (res["t"][-1] - res["t"][0]) if len(res["t"]) > 1 else 0
+st.html(ui.review_status_html(Path(ss.video).name, res.get("room"), seconds, n_people, len(res["events"])))
+st.html(ui.review_tiles_html(len(res["events"]), max(res["risk"] or [0]), rcfg["alert_threshold"], n_ad, n_ch))
+
 left, right = st.columns([3, 2])
 with left:
     st.video(str(out / "annotated.mp4"), start_time=int(ss.start))
     st.caption("Blue = adult, orange = child, red = the pair being flagged. Bar on top = risk score.")
 with right:
-    roles = res["roles"]
-    n_ad = sum(r["role"] == "adult" for r in roles.values())
-    n_ch = sum(r["role"] == "child" for r in roles.values())
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Flagged events", len(res["events"]))
-    m2.metric("Highest risk", f"{max(res['risk'] or [0]):.0f}")
-    m3.metric("Adults / children", f"{n_ad} / {n_ch}")
-
     st.subheader("Flagged for review")
     if not res["events"]:
-        st.success("Nothing above the alert threshold.")
+        st.html(ui.nothing_flagged_html())
     for e in res["events"]:
         with st.container(border=True):
             a, b = st.columns([2, 3])
             img = out / "events" / f"event_{e['id']}.jpg"
             if img.exists():
                 a.image(str(img))
-            who = " → ".join(f"{roles[str(i)]['role']} {i}" for i in (e["actor"], e["target"]) if i is not None)
-            what = "climbing on furniture" if e["type"] == "climb" else e["type"]
-            if e.get("zone"):
-                where = f" in **{e['zone']}**" + ("" if e.get("zone_sure", True) else " (estimated)")
-            elif res.get("room_zones"):
-                where = " (outside named zones)" if e.get("zone_sure", True) else " (zone unclear: feet hidden)"
-            else:
-                where = ""
-            b.markdown(f"**#{e['id']} · possible {what}**{where} **· review · risk {e['risk']:.0f}**  \n"
-                       f"{e['start']:.1f}s – {e['end']:.1f}s · {who}")
-            if b.button("Jump to clip", key=f"j{e['id']}"):
+            b.html(ui.event_head_html(e, roles, bool(res.get("room_zones")), rcfg["alert_threshold"]))
+            if b.button("Jump to clip", icon=":material/replay:", key=f"j{e['id']}"):
                 ss.start = max(0, e["start"] - 2); st.rerun()
             fb = b.radio("Review", ["Not reviewed", "Looks fine", "Concerning"], key=f"fb{e['id']}",
                          horizontal=True, label_visibility="collapsed")
@@ -191,7 +182,11 @@ if res["events"]:
     layers.insert(0, alt.Chart(ev).mark_rect(opacity=0.15, color="red").encode(x="start:Q", x2="end:Q"))
 st.altair_chart(alt.layer(*layers).properties(height=220), width="stretch")
 
-with st.expander("Tuning: wrist speed (use this to set the strike speed)"):
+# ------------------------------------------------------------ tabs: tuning, roles, accuracy, downloads
+t_tune, t_roles, t_acc, t_dl = st.tabs(["Tuning", "People and roles", "Accuracy", "Downloads"], key="review_tabs",
+                                       default="People and roles" if res["notes"] else None)
+with t_tune:
+    st.caption("Wrist speed of each person: use this to set the strike speed.")
     rows = []
     for tid, sp in res["wrist_speed"].items():
         rows += [{"t": t, "speed": s, "person": f"{res['roles'][tid]['role']} {tid}"} for t, s in zip(res["t"], sp) if s is not None]
@@ -204,21 +199,20 @@ with st.expander("Tuning: wrist speed (use this to set the strike speed)"):
     else:
         st.write("No wrist data.")
 
-# ------------------------------------------------------------ roles
-with st.expander("People and roles (fix adult/child mistakes here)", expanded=bool(res["notes"])):
+with t_roles:
+    st.caption("Fix adult/child mistakes here, then press Apply roles and Re-run detection at the top.")
     new = {}
     for tid, r in sorted(roles.items(), key=lambda kv: int(kv[0])):
         c_a, c_b = st.columns([3, 2])
-        c_a.write(f"ID {tid} · height ratio {r['height_ratio']} · on screen {r['seconds']}s · auto: {r['auto']}")
+        c_a.html(ui.role_row_html(tid, r))
         opts = ["adult", "child", "ignored"]
         new[tid] = c_b.selectbox("role", opts, index=opts.index(r["role"]), key=f"role{tid}",
                                  label_visibility="collapsed")
-    if st.button("Apply roles"):
+    if st.button("Apply roles", icon=":material/check:"):
         ss.overrides = {k: v for k, v in new.items() if v != roles[k]["auto"]}
         st.info("Roles saved. Press **Re-run detection** at the top.")
 
-# ------------------------------------------------------------ accuracy check
-with st.expander("Check accuracy against what really happened"):
+with t_acc:
     st.write("Type the times of the staged incidents, e.g. `12-14, 31.5-33`")
     truth_txt = st.text_input("True incident times (seconds)")
     tol = st.number_input("Allowed timing slack (s)", 0.0, 5.0, 1.0, 0.5)
@@ -237,11 +231,12 @@ with st.expander("Check accuracy against what really happened"):
         except ValueError:
             st.error("Use the format start-end, start-end (seconds).")
 
-# ------------------------------------------------------------ downloads + safeguards
-d1, d2, d3 = st.columns(3)
-d1.download_button("Annotated video", (out / "annotated.mp4").read_bytes(), "annotated.mp4")
-d2.download_button("Events CSV", (out / "events.csv").read_bytes() if (out / "events.csv").exists() else b"", "events.csv")
-d3.download_button("Full results JSON", (out / "result.json").read_bytes(), "result.json")
-st.caption("Safeguards: flags are for human review only, never a verdict or automatic report. "
-           "Video is processed on this computer. Cameras only in areas the school has disclosed; "
-           "never toilets or changing areas. Test only with staged clips.")
+with t_dl:
+    d1, d2, d3 = st.columns(3)
+    d1.download_button("Annotated video", (out / "annotated.mp4").read_bytes(), "annotated.mp4",
+                       icon=":material/download:", width="stretch")
+    d2.download_button("Events CSV", (out / "events.csv").read_bytes() if (out / "events.csv").exists() else b"",
+                       "events.csv", icon=":material/download:", width="stretch")
+    d3.download_button("Full results JSON", (out / "result.json").read_bytes(), "result.json",
+                       icon=":material/download:", width="stretch")
+st.html(ui.safeguards_html())

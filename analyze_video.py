@@ -38,7 +38,8 @@ def main():
     print("\n\nPeople found:")
     for tid, r in res["roles"].items():
         flag = " (manual)" if r["overridden"] else ""
-        print(f"  ID {tid}: {r['role']}{flag}  height ratio {r['height_ratio']}  seen {r['seconds']}s")
+        how = "seen whole" if r["basis"] == "size" else "height only"
+        print(f"  ID {tid}: {r['role']}{flag}  size ratio {r['height_ratio']} ({how})  seen {r['seconds']}s")
     for n in res["notes"]:
         print("  NOTE:", n)
     print(f"\nFlagged events (risk >= {cfg['alert_threshold']}):")
