@@ -3,14 +3,13 @@ import json
 from pathlib import Path
 
 import altair as alt
-import cv2
 import pandas as pd
 import streamlit as st
 
 from safecradle.analyze import analyze
 from safecradle.config import DEFAULTS
-from safecradle.pipeline import (clear_staff, get_raw, load_staff, load_zones, room_zones_for, run_dir,
-                                 save_staff_from, save_zones)
+from safecradle.pipeline import (clear_staff, get_raw, load_staff, room_zones_for, run_dir,
+                                 save_staff_from)
 from safecradle.render import render
 from safecradle.rooms import list_rooms
 
@@ -67,6 +66,7 @@ with c2:
                                   "happened in. Use a room drawn on the same camera view as this video.")
     if not rooms:
         st.caption("No rooms yet: draw named zones on the **Room setup** page (sidebar).")
+    st.caption("Climbing is only flagged for furniture marked **No standing** in the chosen room.")
 
 video_path = None
 if up is not None:
@@ -75,32 +75,6 @@ if up is not None:
         video_path.write_bytes(up.getbuffer())
 elif pick != "—":
     video_path = VIDEOS / pick
-
-if video_path is not None:
-    with st.expander("Mark tables or other furniture nobody should stand on"):
-        cap = cv2.VideoCapture(str(video_path))
-        ok, first = cap.read()
-        cap.release()
-        if ok:
-            saved = load_zones(video_path)
-            key = video_path.name
-            n = st.number_input("Number of surfaces", 0, 3, min(len(saved), 3), key=f"zn{key}")
-            h, w = first.shape[:2]
-            zones, controls, preview = [], *st.columns([2, 3])
-            for i in range(int(n)):
-                z = saved[i] if i < len(saved) else [0.35, 0.5, 0.65, 0.65]
-                x = controls.slider(f"Surface {i + 1}: left / right %", 0, 100,
-                                    (round(z[0] * 100), round(z[2] * 100)), key=f"zx{key}{i}")
-                y = controls.slider(f"Surface {i + 1}: top / bottom %", 0, 100,
-                                    (round(z[1] * 100), round(z[3] * 100)), key=f"zy{key}{i}")
-                zones.append([x[0] / 100, y[0] / 100, x[1] / 100, y[1] / 100])
-                cv2.rectangle(first, (x[0] * w // 100, y[0] * h // 100), (x[1] * w // 100, y[1] * h // 100),
-                              (0, 215, 255), max(2, w // 300))
-            preview.image(first, channels="BGR")
-            st.caption("Box the top surface only, where feet would be if someone stood on it. "
-                       "Then press Analyse video.")
-            if zones != saved:
-                save_zones(video_path, zones)
 
 go = st.button("Analyse video", type="primary", disabled=video_path is None)
 redo = st.button("Re-run detection with current settings / roles", disabled="raw" not in ss)
@@ -113,10 +87,9 @@ if go or redo:
     try:
         out = run_dir(ss.video, cfg)
         ss.raw = get_raw(ss.video, cfg, out, lambda f, m: bar.progress(min(f, 1.0), m))
-        zones = load_zones(ss.video)
         room_zones = room_zones_for(ss.room)
-        ss.result = analyze(ss.raw, cfg, ss.overrides, zones, load_staff(), room_zones)
-        ss.result["zones"], ss.result["room"], ss.result["room_zones"] = zones, ss.room, room_zones
+        ss.result = analyze(ss.raw, cfg, ss.overrides, staff=load_staff(), room_zones=room_zones)
+        ss.result["room"], ss.result["room_zones"] = ss.room, room_zones
         render(ss.video, ss.raw, ss.result, cfg, out, lambda f, m: bar.progress(min(f, 1.0), m))
         (out / "result.json").write_text(json.dumps({"config": cfg, **ss.result}))
         pd.DataFrame(ss.result["events"]).to_csv(out / "events.csv", index=False)
@@ -163,9 +136,9 @@ with right:
             who = " → ".join(f"{roles[str(i)]['role']} {i}" for i in (e["actor"], e["target"]) if i is not None)
             what = "climbing on furniture" if e["type"] == "climb" else e["type"]
             if e.get("zone"):
-                where = f" in **{e['zone']}**"
+                where = f" in **{e['zone']}**" + ("" if e.get("zone_sure", True) else " (estimated)")
             elif res.get("room_zones"):
-                where = " (outside named zones)"
+                where = " (outside named zones)" if e.get("zone_sure", True) else " (zone unclear: feet hidden)"
             else:
                 where = ""
             b.markdown(f"**#{e['id']} · possible {what}**{where} **· review · risk {e['risk']:.0f}**  \n"

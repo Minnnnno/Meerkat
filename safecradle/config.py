@@ -8,6 +8,7 @@ DEFAULTS = {
     "frame_stride": 2,             # analyse every Nth frame (2 = half the frames)
     "max_seconds": 300,            # stop after this much video (keeps tests quick)
     "kp_conf": 0.3,                # ignore keypoints below this confidence
+    "ankle_conf": 0.5,             # ...but knees and ankles need this much (the model guesses hidden legs at 0.3-0.5)
     "smooth": 0,                   # 1 = light smoothing of keypoints (reduces jitter, weakens shake detection)
 
     # --- Adult / child roles ---
@@ -57,6 +58,16 @@ DEFAULTS = {
     # --- Live view ---
     "zone_hold": 0.5,              # a person must stay this many seconds in a new zone before it counts
     "forget_seconds": 2.0,         # forget a tracked person after this long unseen
+    "point_smooth": 0.6,           # zone is decided from the median position over this many seconds
+    "zone_margin": 0.03,           # stay in the current zone while within this share of the picture of its edge
+
+    # --- Where people stand when their ankles are hidden (see live.estimate_feet) ---
+    "feet_memory": 10.0,           # reuse the last seen feet position for this many seconds
+    "zone_hold_weak": 2.0,         # an estimated position must hold this long before it moves someone to a new zone
+    "shin_ratio": 0.8,             # feet are about this many torso lengths below the knees
+    "hip_drop": 1.5,               # ...and this many below the hips when standing (try ~1.0 for a seated room)
+    "box_complete": 0.85,          # trust the box bottom only if the box is at least this share of the usual height
+    "body_min": 0.15,              # estimate outside every zone: use the zone the leg line mostly crosses (>= this share)
 
     # --- Output ---
     "render_width": 960,

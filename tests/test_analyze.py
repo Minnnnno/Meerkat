@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from safecradle.analyze import analyze  # noqa: E402
 from safecradle.config import DEFAULTS  # noqa: E402
+from safecradle.rooms import clean_zones, find_overlaps  # noqa: E402
 
 FPS, STRIDE = 30, 2
 DT = STRIDE / FPS
@@ -273,6 +274,85 @@ def test_climb_event_uses_the_climbers_zone():
     r = analyze(scenario_child_at_height(330), dict(DEFAULTS), zones=TABLE,
                 room_zones=[{"id": "z", "name": "Art table", "rect": [0.3, 0.5, 0.5, 0.7]}])
     assert [(e["type"], e["zone"]) for e in r["events"]] == [("climb", "Art table")], r["events"]
+
+
+def hide(raw, pid, joints, frames=None):
+    """Mark joints of person pid as not seen (confidence 0), e.g. ankles behind a table."""
+    for k, f in enumerate(raw["frames"]):
+        if frames is None or k in frames:
+            for p in f["people"]:
+                if p["id"] == pid:
+                    for j in joints:
+                        p["kp"][j] = [p["kp"][j][0], p["kp"][j][1], 0.0]
+    return raw
+
+
+def test_event_zone_sure_when_ankles_seen():
+    r = analyze(scenario_strike(), dict(DEFAULTS), room_zones=[DOOR, READING])
+    assert r["events"] and all(e["zone_sure"] for e in r["events"])
+
+
+def test_hidden_ankles_estimated_from_knees():
+    raw = hide(scenario_strike(), 2, [15, 16])                       # child's ankles never seen
+    r = analyze(raw, dict(DEFAULTS), room_zones=[DOOR, READING])
+    assert r["events"] and all(e["zone"] == "Reading corner" and not e["zone_sure"] for e in r["events"])
+
+
+def test_hidden_hips_and_legs_use_the_shoulders():
+    raw = scenario_strike()
+    peak = analyze(raw, dict(DEFAULTS))["events"][0]["frame"] // STRIDE
+    hide(raw, 2, [11, 12, 13, 14, 15, 16], frames=range(peak - 3, peak + 3))   # hips, knees, ankles hidden
+    e = analyze(raw, dict(DEFAULTS), room_zones=[DOOR, READING])["events"][0]
+    assert e["zone"] == "Reading corner" and not e["zone_sure"]      # shoulders + remembered torso
+
+
+def test_legs_never_seen_use_the_hips():
+    raw = hide(scenario_strike(), 2, [13, 14, 15, 16])               # child's legs hidden the whole clip
+    r = analyze(raw, dict(DEFAULTS), room_zones=[DOOR, READING])
+    assert r["events"] and all(e["zone"] == "Reading corner" and not e["zone_sure"] for e in r["events"])
+
+
+def test_hips_and_legs_never_seen_use_the_box_line():
+    raw = hide(scenario_strike(), 2, [11, 12, 13, 14, 15, 16])       # no feet estimate at all
+    r = analyze(raw, dict(DEFAULTS), room_zones=[DOOR, READING])     # ...but the box sits over the corner
+    assert r["events"] and all(e["zone"] == "Reading corner" and not e["zone_sure"] for e in r["events"])
+    far = [{"id": "x", "name": "Far", "points": [[0.9, 0.0], [1.0, 0.0], [1.0, 0.1], [0.9, 0.1]]}]
+    r = analyze(raw, dict(DEFAULTS), room_zones=far)                 # box nowhere near a zone: no zone
+    assert r["events"] and all(e["zone"] is None for e in r["events"])
+
+
+def test_hidden_ankles_use_feet_seen_moments_later():
+    raw = scenario_strike()
+    peak = analyze(raw, dict(DEFAULTS))["events"][0]["frame"] // STRIDE
+    hide(raw, 2, [13, 14, 15, 16], frames=range(peak - 3, peak + 3))  # hidden only around the event
+    e = analyze(raw, dict(DEFAULTS), room_zones=[DOOR, READING])["events"][0]
+    assert e["zone"] == "Reading corner" and e["zone_sure"]            # feet seen 0.2 s away: still sure
+
+
+# a slanted table top: x 0.30..0.50 of the frame, higher on the left than on the right
+SLANTED = {"id": "t", "name": "Table 1", "no_standing": True,
+           "points": [[0.30, 0.52], [0.50, 0.60], [0.50, 0.68], [0.30, 0.60]]}
+
+
+def test_standing_on_furniture_outline_flagged():
+    r = analyze(scenario_child_at_height(318), dict(DEFAULTS), room_zones=[SLANTED])   # feet y 414 = 0.575
+    assert [(e["type"], e["zone"]) for e in r["events"]] == [("climb", "Table 1")], r["events"]
+
+
+def test_floor_under_slanted_table_not_flagged():
+    # inside the outline's bounding box, but below the slanted edge
+    r = analyze(scenario_child_at_height(381), dict(DEFAULTS), room_zones=[SLANTED])   # feet y 477 = 0.66
+    assert r["events"] == [], r["events"]
+
+
+def test_floor_zone_does_not_flag_climbing():
+    floor = {k: v for k, v in SLANTED.items() if k != "no_standing"}
+    assert analyze(scenario_child_at_height(318), dict(DEFAULTS), room_zones=[floor])["events"] == []
+
+
+def test_furniture_may_overlap_floor_zones():
+    assert find_overlaps(clean_zones([WHOLE, SLANTED])) == []
+    assert clean_zones([SLANTED])[0]["no_standing"] is True
 
 
 def test_no_room_keeps_events_unchanged():

@@ -48,20 +48,6 @@ def get_raw(video_path, cfg, out_dir, progress=None):
     return raw
 
 
-def zones_path(video_path):
-    return Path(f"{video_path}.zones.json")
-
-
-def load_zones(video_path):
-    """Furniture surfaces marked for this video, saved next to it."""
-    p = zones_path(video_path)
-    return json.loads(p.read_text()) if p.exists() else []
-
-
-def save_zones(video_path, zones):
-    zones_path(video_path).write_text(json.dumps(zones))
-
-
 def load_staff():
     return json.loads(STAFF_FILE.read_text()) if STAFF_FILE.exists() else []
 
@@ -89,17 +75,17 @@ def run(video_path, cfg=None, overrides=None, root="runs", progress=None, draw=T
     cfg = {**DEFAULTS, **(cfg or {})}
     out = run_dir(video_path, cfg, root)
     raw = get_raw(video_path, cfg, out, progress)
-    zones = load_zones(video_path)
     if staff_id is not None and not save_staff_from(raw, cfg, staff_id):
         raise SystemExit(f"Could not see a shirt for ID {staff_id}")
     room_zones = room_zones_for(room)
-    result = analyze(raw, cfg, overrides, zones, load_staff(), room_zones)
-    result["zones"], result["room"], result["room_zones"] = zones, room, room_zones
+    result = analyze(raw, cfg, overrides, staff=load_staff(), room_zones=room_zones)
+    result["room"], result["room_zones"] = room, room_zones
     if draw:
         render(video_path, raw, result, cfg, out, progress)
     (out / "result.json").write_text(json.dumps({"config": cfg, **result}))
     with open(out / "events.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["id", "start", "end", "peak_t", "risk", "type", "zone", "actor", "target", "frame"])
+        w = csv.DictWriter(f, fieldnames=["id", "start", "end", "peak_t", "risk", "type", "zone", "zone_sure",
+                                          "actor", "target", "frame"])
         w.writeheader()
         w.writerows(result["events"])
     return out, raw, result
