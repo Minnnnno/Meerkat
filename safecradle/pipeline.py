@@ -72,7 +72,8 @@ def run(video_path, cfg=None, overrides=None, root="runs", progress=None, draw=T
         render(video_path, raw, result, cfg, out, progress)
     (out / "result.json").write_text(json.dumps({"config": cfg, **result}))
     with open(out / "events.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["id", "start", "end", "peak_t", "risk", "type", "zone", "actor", "target", "frame"])
+        w = csv.DictWriter(f, fieldnames=["id", "start", "end", "peak_t", "risk", "type", "zone", "zone_sure",
+                                          "actor", "target", "frame"])
         w.writeheader()
         w.writerows(result["events"])
     return out, raw, result

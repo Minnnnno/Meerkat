@@ -67,17 +67,33 @@ def draw_person(img, p, col, label, scale, kp_conf, min_y=14):
     cv2.putText(img, label, (x1, max(y1 - 6, min_y)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 2, cv2.LINE_AA)
 
 
-def draw_live(frame, people, room_zones, cfg):
-    """One live frame: zones (occupied ones lightly filled), each person with role and zone."""
+FEET_TAG = {"ankles": "A", "carried": "M", "knees": "K", "hips": "H", "shoulders": "S", "box": "B", "line": "L"}
+
+
+def draw_live(frame, people, room_zones, cfg, show_feet=False):
+    """One live frame: zones (occupied ones lightly filled), each person with role and zone.
+    show_feet: also mark where each person is taken to stand, tagged with how (FEET_TAG)."""
     h, w = frame.shape[:2]
     scale = min(1.0, cfg["render_width"] / max(w, 1))
     W, H = int(w * scale), int(h * scale)
     img = cv2.resize(frame, (W, H)) if scale != 1.0 else frame.copy()
     draw_room_zones(img, room_zones, W, H, active={p["zone"] for p in people if p["zone"]})
     for p in people:
-        where = p["zone"] or "outside zones"
+        if not p.get("known", True):
+            where = "zone unclear"                     # legs hidden since first seen, no estimate possible
+        else:
+            where = (p["zone"] or "outside zones") + ("" if p.get("sure", True) else "?")   # ? = estimated
         draw_person(img, p, COL.get(p["role"], COL["ignored"]),
                     f"{('person' if p['role'] == 'unknown' else p['role']).upper()} {p['id']} - {where}", scale, cfg["kp_conf"])
+        if show_feet and p.get("point"):
+            x, y = int(p["point"][0] * W), int(p["point"][1] * H)
+            col = (0, 220, 0) if p.get("sure") else (0, 200, 255)
+            cv2.circle(img, (x, y), 7, (0, 0, 0), -1)
+            cv2.circle(img, (x, y), 5, col, -1)
+            cv2.putText(img, FEET_TAG.get(p.get("source"), "?"), (x + 9, y + 5), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.55, (0, 0, 0), 3, cv2.LINE_AA)
+            cv2.putText(img, FEET_TAG.get(p.get("source"), "?"), (x + 9, y + 5), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.55, col, 1, cv2.LINE_AA)
     return img
 
 
@@ -130,7 +146,8 @@ def render(video_path, raw, result, cfg, out_dir, progress=None):
                 txt += f"  {LABEL.get(result['type'][k], result['type'][k])}  ({who})"
                 zone = (result.get("zone") or [None] * (k + 1))[k]
                 if zone:
-                    txt += f"  in {zone}"
+                    sure = (result.get("zone_sure") or [True] * (k + 1))[k]
+                    txt += f"  in {zone}" + ("" if sure else "?")
             if r >= thr:
                 txt += "  REVIEW"
             cv2.putText(img, txt, (10, 27), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)

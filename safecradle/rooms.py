@@ -11,6 +11,7 @@ boundaries but not overlap (find_overlaps), so every spot on the floor belongs t
 Older rooms saved with "rect": [x1, y1, x2, y2] are read as 4-point outlines.
 """
 import json
+import math
 import re
 from pathlib import Path
 
@@ -136,6 +137,21 @@ def clean_zones(zones):
     return out
 
 
+def distance_to_zone(x, y, zone):
+    """How far (x, y) is from the zone, in frame fractions: 0 inside or on the edge, else to the nearest edge."""
+    pts = zone_points(zone)
+    if point_in_zone(x, y, pts):
+        return 0.0
+    best = float("inf")
+    for i in range(len(pts)):
+        (ax, ay), (bx, by) = pts[i], pts[(i + 1) % len(pts)]
+        dx, dy = bx - ax, by - ay
+        L = dx * dx + dy * dy
+        u = 0.0 if L == 0 else min(1.0, max(0.0, ((x - ax) * dx + (y - ay) * dy) / L))
+        best = min(best, math.hypot(x - (ax + u * dx), y - (ay + u * dy)))
+    return best
+
+
 def zone_at(x, y, zones):
     """Name of the zone containing point (x, y) in frame fractions, or None.
 
@@ -145,6 +161,19 @@ def zone_at(x, y, zones):
     if not hits:
         return None
     return min(hits, key=lambda z: polygon_area(zone_points(z)))["name"]
+
+
+def coverage(zones):
+    """Share of the picture covered by zones (0-1). Exact, since zones don't overlap."""
+    return min(1.0, sum(polygon_area(zone_points(z)) for z in zones))
+
+
+def shape_mismatch(a_shape, b_shape, tol=0.05):
+    """True if two pictures (numpy .shape) differ in width/height ratio by more than tol (5%),
+    a sign of a different camera or setting, so zones drawn on one may not line up on the other."""
+    a = a_shape[1] / a_shape[0]
+    b = b_shape[1] / b_shape[0]
+    return abs(a - b) / a > tol
 
 
 # ---------------------------------------------------------------- storage

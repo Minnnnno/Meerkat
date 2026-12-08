@@ -15,9 +15,9 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so safecradle imports work
 from safecradle.config import DEFAULTS  # noqa: E402
-from safecradle.live import OUTSIDE, FrameSource, ZoneTracker, detect_people, zone_summary  # noqa: E402
+from safecradle.live import OUTSIDE, UNCLEAR, FrameSource, ZoneTracker, detect_people, zone_summary  # noqa: E402
 from safecradle.render import draw_live  # noqa: E402
-from safecradle.rooms import list_rooms, load_room, load_snapshot  # noqa: E402
+from safecradle.rooms import list_rooms, load_room, load_snapshot, shape_mismatch  # noqa: E402
 
 VIDEOS = Path("videos")
 PANEL_EVERY = 0.5   # seconds between "who is where" refreshes
@@ -46,11 +46,13 @@ def fmt_secs(s):
 def panel_markdown(people, room_zones, fps):
     lines = []
     for zone, who in zone_summary(people, room_zones).items():
-        if zone == OUTSIDE and not who:
+        if zone in (OUTSIDE, UNCLEAR) and not who:
             continue
         head = f"**{zone}** · {len(who)}" if who else f"{zone} · empty"
         lines.append(head)
-        lines += [f"- {('person' if p['role'] == 'unknown' else p['role']).capitalize()} {p['id']} · {fmt_secs(p['seconds'])}" for p in who]
+        lines += [f"- {('person' if p['role'] == 'unknown' else p['role']).capitalize()} {p['id']} · "
+                  f"{fmt_secs(p['seconds'])}" + ("" if p.get("sure", True) else " · _feet hidden, estimated_")
+                  for p in who]
     lines.append(f"\n{len(people)} people in view · {fps:.1f} frames/s")
     return "\n".join(lines)
 
@@ -58,9 +60,7 @@ def panel_markdown(people, room_zones, fps):
 def aspect_warning(snapshot, frame):
     if snapshot is None:
         return None
-    a = snapshot.shape[1] / snapshot.shape[0]
-    b = frame.shape[1] / frame.shape[0]
-    if abs(a - b) / a > 0.05:
+    if shape_mismatch(snapshot.shape, frame.shape):
         return (f"This feed's shape ({frame.shape[1]}×{frame.shape[0]}) differs from the room's snapshot "
                 f"({snapshot.shape[1]}×{snapshot.shape[0]}). It may be a different camera or setting, "
                 "so the zones may not line up. Redraw the room from this camera on Room setup if they look wrong.")
@@ -93,6 +93,11 @@ with c3:
     if b2.button("Stop", disabled=not ss.live_on, width="stretch"):
         ss.live_on = False
         st.rerun()
+show_feet = st.checkbox("Show estimated feet", key="show_feet", disabled=ss.live_on,
+                        help="Draws a dot where each person is taken to be standing, with a letter for how it "
+                             "was worked out: A ankles seen, M feet remembered, K from the knees, H from the "
+                             "hips, S from the shoulders, B box bottom, L the zone the legs cross (feet estimate just "
+                             "outside every zone). Handy when a zone looks wrong.")
 
 if not room["zones"]:
     st.warning(f"Room **{room['name']}** has no zones yet; everyone will show as outside named zones.")
@@ -142,7 +147,7 @@ try:
             time.sleep(max(0.0, t - (time.monotonic() - t_start)))
         h, w = frame.shape[:2]
         people = tracker.update(detect_people(model, frame, cfg), t, w, h)
-        frame_slot.image(draw_live(frame, people, room["zones"], cfg), channels="BGR", width="stretch")
+        frame_slot.image(draw_live(frame, people, room["zones"], cfg, show_feet=show_feet), channels="BGR", width="stretch")
         n += 1
         now = time.monotonic()
         if now - last_panel >= PANEL_EVERY:

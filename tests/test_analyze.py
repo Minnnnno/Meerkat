@@ -209,6 +209,59 @@ def test_climb_event_uses_the_climbers_zone():
     assert [(e["type"], e["zone"]) for e in r["events"]] == [("climb", "Art table")], r["events"]
 
 
+def hide(raw, pid, joints, frames=None):
+    """Mark joints of person pid as not seen (confidence 0), e.g. ankles behind a table."""
+    for k, f in enumerate(raw["frames"]):
+        if frames is None or k in frames:
+            for p in f["people"]:
+                if p["id"] == pid:
+                    for j in joints:
+                        p["kp"][j] = [p["kp"][j][0], p["kp"][j][1], 0.0]
+    return raw
+
+
+def test_event_zone_sure_when_ankles_seen():
+    r = analyze(scenario_strike(), dict(DEFAULTS), room_zones=[DOOR, READING])
+    assert r["events"] and all(e["zone_sure"] for e in r["events"])
+
+
+def test_hidden_ankles_estimated_from_knees():
+    raw = hide(scenario_strike(), 2, [15, 16])                       # child's ankles never seen
+    r = analyze(raw, dict(DEFAULTS), room_zones=[DOOR, READING])
+    assert r["events"] and all(e["zone"] == "Reading corner" and not e["zone_sure"] for e in r["events"])
+
+
+def test_hidden_hips_and_legs_use_the_shoulders():
+    raw = scenario_strike()
+    peak = analyze(raw, dict(DEFAULTS))["events"][0]["frame"] // STRIDE
+    hide(raw, 2, [11, 12, 13, 14, 15, 16], frames=range(peak - 3, peak + 3))   # hips, knees, ankles hidden
+    e = analyze(raw, dict(DEFAULTS), room_zones=[DOOR, READING])["events"][0]
+    assert e["zone"] == "Reading corner" and not e["zone_sure"]      # shoulders + remembered torso
+
+
+def test_legs_never_seen_use_the_hips():
+    raw = hide(scenario_strike(), 2, [13, 14, 15, 16])               # child's legs hidden the whole clip
+    r = analyze(raw, dict(DEFAULTS), room_zones=[DOOR, READING])
+    assert r["events"] and all(e["zone"] == "Reading corner" and not e["zone_sure"] for e in r["events"])
+
+
+def test_hips_and_legs_never_seen_use_the_box_line():
+    raw = hide(scenario_strike(), 2, [11, 12, 13, 14, 15, 16])       # no feet estimate at all
+    r = analyze(raw, dict(DEFAULTS), room_zones=[DOOR, READING])     # ...but the box sits over the corner
+    assert r["events"] and all(e["zone"] == "Reading corner" and not e["zone_sure"] for e in r["events"])
+    far = [{"id": "x", "name": "Far", "points": [[0.9, 0.0], [1.0, 0.0], [1.0, 0.1], [0.9, 0.1]]}]
+    r = analyze(raw, dict(DEFAULTS), room_zones=far)                 # box nowhere near a zone: no zone
+    assert r["events"] and all(e["zone"] is None for e in r["events"])
+
+
+def test_hidden_ankles_use_feet_seen_moments_later():
+    raw = scenario_strike()
+    peak = analyze(raw, dict(DEFAULTS))["events"][0]["frame"] // STRIDE
+    hide(raw, 2, [13, 14, 15, 16], frames=range(peak - 3, peak + 3))  # hidden only around the event
+    e = analyze(raw, dict(DEFAULTS), room_zones=[DOOR, READING])["events"][0]
+    assert e["zone"] == "Reading corner" and e["zone_sure"]            # feet seen 0.2 s away: still sure
+
+
 def test_no_room_keeps_events_unchanged():
     r = run(scenario_strike())
     assert r["events"] and all(e["zone"] is None for e in r["events"])

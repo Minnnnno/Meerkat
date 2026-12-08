@@ -162,9 +162,9 @@ with right:
             who = " → ".join(f"{roles[str(i)]['role']} {i}" for i in (e["actor"], e["target"]) if i is not None)
             what = "climbing on furniture" if e["type"] == "climb" else e["type"]
             if e.get("zone"):
-                where = f" in **{e['zone']}**"
+                where = f" in **{e['zone']}**" + ("" if e.get("zone_sure", True) else " (estimated)")
             elif res.get("room_zones"):
-                where = " (outside named zones)"
+                where = " (outside named zones)" if e.get("zone_sure", True) else " (zone unclear: feet hidden)"
             else:
                 where = ""
             b.markdown(f"**#{e['id']} · possible {what}**{where} **· review · risk {e['risk']:.0f}**  \n"

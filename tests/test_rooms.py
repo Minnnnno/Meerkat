@@ -4,9 +4,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from safecradle.rooms import (clean_zones, find_overlaps, grab_frame, list_rooms, load_room,  # noqa: E402
-                              load_snapshot, overlap_area, point_in_zone, polygon_area, rect_points, safe_name,
-                              save_room, zone_at)
+from safecradle.rooms import (clean_zones, coverage, distance_to_zone, find_overlaps, grab_frame, list_rooms,  # noqa: E402
+                              load_room, load_snapshot, overlap_area, point_in_zone, polygon_area, rect_points,
+                              safe_name, save_room, shape_mismatch, zone_at)
 
 ZONES = [{"id": "a", "name": "Whole room", "rect": [0, 0, 1, 1]},
          {"id": "b", "name": "Reading corner", "rect": [0.1, 0.5, 0.3, 0.9]},
@@ -76,6 +76,18 @@ def test_overlap_area_and_find_overlaps():
     assert find_overlaps([{"name": "A", "points": a}, {"name": "B", "points": sliver}]) == []
 
 
+def test_coverage():
+    assert coverage([]) == 0
+    zones = [{"name": "A", "points": rect_points([0, 0, 0.5, 0.5])}, {"name": "B", "rect": [0.5, 0, 1, 0.5]}]
+    assert abs(coverage(zones) - 0.5) < 1e-9
+
+
+def test_shape_mismatch():
+    assert not shape_mismatch((720, 1280, 3), (1080, 1920, 3))      # same 16:9, different size
+    assert shape_mismatch((720, 1280, 3), (480, 640, 3))            # 16:9 vs 4:3
+    assert not shape_mismatch((720, 1280), (730, 1280))             # within 5%
+
+
 def test_safe_name():
     assert safe_name("Room 2 / K1") == "Room_2_K1"
     assert safe_name("../../etc") == "etc"
@@ -115,3 +127,12 @@ def test_grab_frame_from_image(tmp_path):
     p = tmp_path / "room.png"
     cv2.imwrite(str(p), np.zeros((30, 40, 3), np.uint8))
     assert grab_frame(p).shape == (30, 40, 3)
+
+
+def test_distance_to_zone():
+    sq = {"name": "Mat", "points": [[0.2, 0.2], [0.4, 0.2], [0.4, 0.4], [0.2, 0.4]]}
+    assert distance_to_zone(0.3, 0.3, sq) == 0.0             # inside
+    assert distance_to_zone(0.4, 0.3, sq) == 0.0             # on the edge
+    assert abs(distance_to_zone(0.5, 0.3, sq) - 0.1) < 1e-9  # beside an edge
+    assert abs(distance_to_zone(0.5, 0.5, sq) - 0.1 * 2 ** 0.5) < 1e-9   # off a corner
+    assert abs(distance_to_zone(0.3, 0.45, {"name": "Old", "rect": [0.2, 0.2, 0.4, 0.4]}) - 0.05) < 1e-9

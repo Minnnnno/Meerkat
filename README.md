@@ -48,6 +48,10 @@ Open **Room setup** in the sidebar:
    - Outline the floor, not the furniture: a person's zone is decided by where their feet are.
    - Zones can touch but not overlap, so every spot on the floor belongs to at most one zone. Corners snap onto a nearby zone's corner or edge (and onto the picture edge), so neighbours share one exact boundary. To draw a neighbour, start the drag on the other zone's edge. A drag that would cover another zone springs back, overlapping zones show in red, and the room can't be saved until they are fixed.
    - Rooms saved before outlines were added open as 4-corner boxes, ready to reshape.
+   - **Undo / redo:** Ctrl+Z / Ctrl+Y or the buttons above the picture. This also covers renames, 🗑 deletes and **Start over**.
+   - **📍** next to a zone's name selects that zone on the picture and makes it flash.
+   - **New picture, same zones:** taking a new snapshot (or clip frame / photo) keeps your zones, for when the lighting changed or the camera was re-aimed slightly. You get a warning if the new picture has a different shape, because the zones may then not line up.
+   - The zone list shows how much of the picture the zones cover. People standing anywhere else show as "outside named zones".
 3. Save the room. On the main page pick it under **Room zones**: every flagged event then says where it happened, e.g. "possible push **in Reading corner**".
 
 Rooms are saved in `rooms/` (gitignored, since snapshots show the classroom).
@@ -58,6 +62,25 @@ Open **Live view** in the sidebar, pick a saved room and press **Start**.
 - Each person is labelled with their role and zone (e.g. "CHILD 3 - Reading corner"), and occupied zones are lightly shaded.
 - The **Who is where** panel lists each zone with the people in it and how long they have been there.
 - A person's zone only changes after they have stood in the new zone for 0.5 s (`zone_hold`), so standing on a shared boundary does not flicker.
+- **When the feet are hidden** (behind a table, another child or the picture edge), the position is worked out from, best first:
+  1. where the feet were seen in the last 10 s, moved sideways as the hips move (`feet_memory`);
+  2. the knees: the feet are taken to be 0.8 torso lengths below them (`shin_ratio`);
+  3. the hips: the feet are taken to be 1.5 torso lengths below them (`hip_drop`). This needs no history, so it also works for someone who was never seen whole (e.g. already sitting at a table when the view starts);
+  4. the shoulders, if the hips are hidden too, using the torso length remembered from earlier frames;
+  5. the bottom of the person's box, but only if the box is as tall as when their whole body was seen (`box_complete`).
+
+  **Leg line:** if the feet are hidden and the estimate lands just outside every zone (common with a thin strip of floor behind a bed or table), the zone that the line from the hips down to the estimated feet mostly crosses is used instead (`body_min`). Seen feet are never overridden.
+
+  If none of these works, the person **stays in the last zone they were seen in**. If they were never placed at all, they show as **"zone unclear"**, not "outside zones". Estimated positions are marked "?" on the video and "feet hidden, estimated" in the panel. An estimate must hold for 2 s (`zone_hold_weak`) before it moves someone to another zone. On the main page, events show "(estimated)" or "zone unclear: feet hidden".
+- **Keeping the zone steady:**
+  - Knees and ankles count only at confidence 0.5 or more (`ankle_conf`), because the model also guesses hidden legs. An "ankle" up at hip height is ignored.
+  - A position counts as sure only after the ankles are seen in 3 of the last 5 frames.
+  - The zone is decided from the median position over the last 0.6 s (`point_smooth`).
+  - Someone near the edge of their current zone stays in it until they are clearly past it (`zone_margin`, 3% of the picture).
+  - When the tracker gives a person a new number (common when legs get hidden), the new number takes over that person's zone if it appears where they just were.
+- **Show estimated feet** (checkbox above the video) draws a dot where each person is taken to stand. The letter says how it was worked out: A ankles, M remembered, K knees, H hips, S shoulders, B box, L leg line. Green means sure, orange means estimated. Use it to see why a zone looks wrong.
+- **Seated children:** the hips sit lower when sitting, so the hips estimate lands a little in front of the child (toward the camera). For classrooms where children mostly sit, lower `hip_drop` to about 1.0, and draw table zones to include the chairs and a little floor in front.
+- **Best fix, no code:** mount the camera high in a corner or overhead, looking down. Furniture then hides far fewer legs.
 - If the feed's shape differs from the room's snapshot, it shows a warning, because the zones may not line up. Redraw the room from that camera if so.
 
 Nothing is recorded: frames are kept in memory only while the view runs. This step only tracks where people are; live alerts come later.

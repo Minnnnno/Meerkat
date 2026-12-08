@@ -16,8 +16,9 @@ import numpy as np
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so safecradle imports work
-from safecradle.rooms import (OVERLAP_OFFSET, OVERLAP_STEP, OVERLAP_TOL, clean_zones, find_overlaps, grab_frame,  # noqa: E402
-                              list_rooms, load_room, load_snapshot, save_room)
+from safecradle.rooms import (OVERLAP_OFFSET, OVERLAP_STEP, OVERLAP_TOL, clean_zones, coverage,  # noqa: E402
+                              find_overlaps, grab_frame, list_rooms, load_room, load_snapshot, save_room,
+                              shape_mismatch)
 
 st.set_page_config(page_title="SafeCradle: room setup", layout="wide")
 ss = st.session_state
@@ -47,6 +48,13 @@ EDITOR_CSS = """
                fill: color-mix(in srgb, #ff2b2b 35%, transparent); }
 .sc-hint { font: 13px sans-serif; color: #888; margin-top: 6px; line-height: 1.5; }
 .sc-msg { font: 600 13px sans-serif; color: #ff4b4b; margin-top: 6px; min-height: 18px; }
+.sc-bar { display: flex; gap: 6px; margin-bottom: 6px; }
+.sc-btn { font: 13px sans-serif; padding: 3px 10px; border-radius: 6px; border: 1px solid #8884;
+          background: transparent; color: inherit; cursor: pointer; }
+.sc-btn:disabled { opacity: 0.35; cursor: default; }
+.sc-btn:not(:disabled):hover { border-color: #ff4b4b; color: #ff4b4b; }
+.sc-poly.flash { animation: sc-flash 0.45s ease-in-out 3; }
+@keyframes sc-flash { 50% { stroke-width: 9; fill: color-mix(in srgb, var(--c) 55%, transparent); } }
 """
 EDITOR_JS = """
 const COLOURS = __COLOURS__;
@@ -97,6 +105,22 @@ export default function (component) {
   const clone = pts => pts.map(p => p.slice());
   const zones = (data.zones || []).map(z => ({ id: z.id, name: z.name, points: clone(z.points) }));
   let sent = JSON.stringify(zones);
+
+  // Undo history lives on the parent element so it survives re-renders. It starts afresh when another
+  // room is opened (data.doc changes). Changes made outside the picture (renamed or deleted in the zone
+  // list) arrive as new data and are recorded too, so they can be undone as well.
+  const pushPast = s => { parentElement.__scPast.push(s); if (parentElement.__scPast.length > 50) parentElement.__scPast.shift(); };
+  if (parentElement.__scDoc !== data.doc || !parentElement.__scPast) {
+    parentElement.__scDoc = data.doc;
+    parentElement.__scPast = []; parentElement.__scFuture = []; parentElement.__scLast = sent;
+  } else if (parentElement.__scLast !== sent) {
+    pushPast(parentElement.__scLast); parentElement.__scFuture = []; parentElement.__scLast = sent;
+  }
+  let flashId = null;   // "Show" in the zone list: select that zone and flash it
+  if (data.focus && data.focus.n !== parentElement.__scFocusN) {
+    parentElement.__scFocusN = data.focus.n;
+    if (zones.some(z => z.id === data.focus.id)) { parentElement.__scSelected = data.focus.id; flashId = data.focus.id; }
+  }
   const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
   const clamp = v => Math.min(1, Math.max(0, v));
   const area = pts => Math.abs(pts.reduce((s, p, i) => {
@@ -115,14 +139,28 @@ export default function (component) {
   hint.innerHTML = '<b>Draw:</b> drag on an empty part of the picture to make a box; start on the edge of a zone to draw ' +
     'its neighbour. <b>Reshape:</b> click a zone, then drag its corners to follow the floor; drag a small dot on an ' +
     'edge to add a corner; double-click a corner to remove it. <b>Move:</b> drag from the middle of a zone. ' +
-    '<b>Delete:</b> select it and press Delete. Zones can touch but not overlap: corners snap onto nearby zones, ' +
+    '<b>Delete:</b> select it and press Delete. <b>Undo:</b> Ctrl+Z (redo Ctrl+Y). Zones can touch but not overlap: corners snap onto nearby zones, ' +
     'so neighbours share one boundary. Outline the <b>floor</b> of each area: the system checks where people stand.';
   const msg = el('div', 'sc-msg');
   msg.textContent = parentElement.__scMsg || '';
-  root.append(wrap, msg, hint);
+  const bar = el('div', 'sc-bar');
+  const undoBtn = el('button', 'sc-btn'); undoBtn.textContent = '↶ Undo'; undoBtn.title = 'Undo (Ctrl+Z)';
+  const redoBtn = el('button', 'sc-btn'); redoBtn.textContent = '↷ Redo'; redoBtn.title = 'Redo (Ctrl+Y)';
+  undoBtn.addEventListener('click', () => restore('__scPast', '__scFuture'));
+  redoBtn.addEventListener('click', () => restore('__scFuture', '__scPast'));
+  bar.append(undoBtn, redoBtn);
+  // Everything goes in a fresh box each render: .sc-root itself persists, so listeners on it would pile up.
+  const box = el('div', 'sc-box');
+  box.append(bar, wrap, msg, hint);
+  root.append(box);
+  function updateBar() {
+    undoBtn.disabled = !parentElement.__scPast.length;
+    redoBtn.disabled = !parentElement.__scFuture.length;
+  }
 
   function draw() {
     svg.innerHTML = ''; hl.innerHTML = '';
+    updateBar();
     const sel = parentElement.__scSelected;
     const bad = overlapping(STEP);
     const order = zones.slice().sort((a, b) => area(b.points) - area(a.points));
@@ -130,7 +168,8 @@ export default function (component) {
       const c = colourOf(z);
       const poly = document.createElementNS(NS, 'polygon');
       poly.setAttribute('points', z.points.map(p => p.join(',')).join(' '));
-      poly.setAttribute('class', 'sc-poly' + (z.id === sel ? ' sel' : '') + (bad.has(z) ? ' bad' : ''));
+      poly.setAttribute('class', 'sc-poly' + (z.id === sel ? ' sel' : '') + (bad.has(z) ? ' bad' : '')
+                                 + (z.id === flashId ? ' flash' : ''));
       poly.style.setProperty('--c', c);
       poly.dataset.id = z.id;
       svg.append(poly);
@@ -196,7 +235,25 @@ export default function (component) {
     const out = zones.map(z => ({ id: z.id, name: z.name,
                                   points: z.points.map(p => p.map(v => Math.round(v * 10000) / 10000)) }));
     const s = JSON.stringify(out);
-    if (s !== sent) { sent = s; setStateValue('zones', out); }
+    if (s !== sent) {
+      pushPast(sent); parentElement.__scFuture = [];
+      sent = s; parentElement.__scLast = s;
+      setStateValue('zones', out);
+    }
+  }
+
+  function restore(from, to) {   // undo: from past to future; redo: the other way round
+    const stack = parentElement[from];
+    if (!stack.length) return;
+    parentElement[to].push(sent);
+    const s = stack.pop();
+    zones.splice(0, zones.length, ...JSON.parse(s));
+    sent = s; parentElement.__scLast = s;
+    if (!zones.some(z => z.id === parentElement.__scSelected)) parentElement.__scSelected = null;
+    flashId = null;
+    say('');
+    draw();
+    setStateValue('zones', JSON.parse(s));
   }
 
   function newId() {
@@ -309,8 +366,12 @@ export default function (component) {
   wrap.addEventListener('pointerup', finish);
   wrap.addEventListener('pointercancel', finish);
 
-  wrap.addEventListener('keydown', e => {
-    if ((e.key === 'Delete' || e.key === 'Backspace') && parentElement.__scSelected) {
+  box.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) {
+      restore(k === 'y' || e.shiftKey ? '__scFuture' : '__scPast', k === 'y' || e.shiftKey ? '__scPast' : '__scFuture');
+      e.preventDefault();
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && parentElement.__scSelected) {
       const i = zones.findIndex(z => z.id === parentElement.__scSelected);
       if (i >= 0) { zones.splice(i, 1); parentElement.__scSelected = null; draw(); emit(); e.preventDefault(); }
     } else if (e.key === 'Escape') {
@@ -356,19 +417,39 @@ def delete(zid):
 
 
 def use_frame(frame, source):
+    """New picture; the zones are kept. Warn if its shape differs, since the zones may then not line up."""
+    old = ss.snap
+    ss.shape_warn = None
+    if old is not None and ss.zones and shape_mismatch(old.shape, frame.shape):
+        ss.shape_warn = (f"The new picture ({frame.shape[1]}×{frame.shape[0]}) has a different shape from the "
+                         f"previous one ({old.shape[1]}×{old.shape[0]}), so the zones may not line up. Check them, "
+                         "or use Undo / Start over and redraw.")
     ss.snap, ss.source = frame, source
+    ss.dirty = True
+
+
+def show(zid):
+    ss.focus = {"id": zid, "n": (ss.focus or {}).get("n", 0) + 1}
+
+
+def start_over():
+    ss.zones = []
     ss.dirty = True
 
 
 ss.setdefault("zones", [])
 ss.setdefault("snap", None)
 ss.setdefault("source", None)
+ss.setdefault("doc", 0)        # bumped when another room is opened: the editor starts a fresh undo history
+ss.setdefault("focus", None)   # zone picked with "Show" in the zone list
+ss.setdefault("shape_warn", None)
 if ss.get("pending_room"):   # open a saved room before any widget is drawn
     name = ss.pop("pending_room")
     room = load_room(name)
     ss.zones, ss.source, ss.room_name = room["zones"], room.get("source"), room["name"]
     ss.snap = load_snapshot(name)
-    ss.dirty = False
+    ss.dirty, ss.shape_warn, ss.focus = False, None, None
+    ss.doc += 1
 
 # ---------------------------------------------------------------- page
 st.title("Room setup: named zones")
@@ -376,6 +457,9 @@ st.caption("Draw the areas of the room on the camera view and name them. Flagged
            "they happened in. Everything stays on this computer.")
 
 with st.expander("1. Get a picture of the room, or open a saved room", expanded=ss.snap is None):
+    if ss.zones:
+        st.caption(f"Your {len(ss.zones)} zones are kept when you take a new picture: use this when the lighting "
+                   "changed or the camera was re-aimed slightly. Opening a saved room replaces them.")
     live, clip, photo, saved = st.tabs(["Live camera", "Video clip", "Photo", "Saved rooms"])
     with live:
         src = st.text_input("Camera", "0", help="0 = this computer's webcam, or the camera's stream address, "
@@ -419,26 +503,36 @@ if ss.snap is None:
     st.stop()
 
 st.subheader("2. Draw and name the zones")
+if ss.shape_warn:
+    st.warning(ss.shape_warn)
 left, right = st.columns([3, 1.3], gap="large")
 with left:
-    zone_editor(key="zone_editor", data={"image": to_data_url(ss.snap), "zones": ss.zones},
+    zone_editor(key="zone_editor",
+                data={"image": to_data_url(ss.snap), "zones": ss.zones, "doc": ss.doc, "focus": ss.focus},
                 default={"zones": []}, on_zones_change=on_zones_change)
 with right:
     if not ss.zones:
         st.caption("No zones yet. Drag on the picture to draw one, then shape it to the floor.")
     for i, z in enumerate(ss.zones):
-        c_dot, c_name, c_del = st.columns([0.25, 3, 0.7], vertical_alignment="bottom")
+        c_dot, c_name, c_show, c_del = st.columns([0.25, 3, 0.7, 0.7], vertical_alignment="bottom")
         c_dot.markdown(f"<div style='width:14px;height:14px;border-radius:3px;margin-bottom:12px;"
                        f"background:{COLOURS[i % len(COLOURS)]}'></div>", unsafe_allow_html=True)
         if ss.get(f"name_{z['id']}") != z["name"]:
             ss[f"name_{z['id']}"] = z["name"]   # keep the box in step with the picture
         c_name.text_input("Zone name", key=f"name_{z['id']}", on_change=rename, args=(z["id"],),
                           label_visibility="collapsed")
-        c_del.button("🗑", key=f"del_{z['id']}", help="Delete this zone", on_click=delete, args=(z["id"],))
+        c_show.button("📍", key=f"show_{z['id']}", help="Show this zone on the picture (selects it)",
+                      on_click=show, args=(z["id"],))
+        c_del.button("🗑", key=f"del_{z['id']}", help="Delete this zone (Undo brings it back)", on_click=delete,
+                     args=(z["id"],))
     names = [z["name"] for z in ss.zones]
     dupes = sorted({n for n in names if names.count(n) > 1})
     if dupes:
         st.warning(f"Two zones share a name: {', '.join(dupes)}. Give each a different name so alerts are clear.")
+    if ss.zones:
+        st.caption(f"Zones cover {coverage(ss.zones):.0%} of the picture. People standing anywhere else show as "
+                   "'outside named zones'.")
+        st.button("Start over", help="Remove all zones (Undo brings them back)", on_click=start_over)
     overlaps = find_overlaps(ss.zones)
     if overlaps:
         st.error("Zones can't overlap. Reshape these (shown in red) so they only touch: "

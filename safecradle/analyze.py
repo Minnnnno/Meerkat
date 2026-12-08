@@ -7,7 +7,7 @@ Nothing here declares abuse: it only flags moments for a human to review.
 import math
 import numpy as np
 
-from .live import ANKLES, feet_point
+from .live import ANKLES, HIPS, body_zone, clean_kp, estimate_feet, kp_mid, torso_len
 from .rooms import zone_at
 
 L_SH, R_SH, L_WR, R_WR = 5, 6, 9, 10
@@ -60,10 +60,7 @@ def build_tracks(raw, cfg):
             tid = p["id"]
             if tid not in tracks:
                 tracks[tid] = {"kp": np.full((K, 17, 2), np.nan), "box": np.full((K, 4), np.nan)}
-            kp = np.asarray(p["kp"], float)
-            xy = kp[:, :2].copy()
-            xy[kp[:, 2] < cfg["kp_conf"]] = np.nan
-            tracks[tid]["kp"][k] = xy
+            tracks[tid]["kp"][k] = clean_kp(p["kp"], cfg)   # legs need ankle_conf (hidden legs get guessed)
             tracks[tid]["box"][k] = p["box"]
     for tr in tracks.values():
         if cfg.get("smooth"):
@@ -116,18 +113,40 @@ def _on_surface(tr, zones, info):
 
 
 # ---------------------------------------------------------------- named room zones
-def _feet_point(tr, k, info):
-    """Where this person stands at frame k, as frame fractions (see live.feet_point)."""
-    return feet_point(tr["kp"][k, ANKLES], tr["box"][k], info["width"], info["height"])
+def _feet_point(tr, k, t, info, cfg):
+    """(point, level, source): where this person stands at frame k (frame fractions), see live.estimate_feet.
+
+    A recording can look both ways: if the ankles are hidden at k, the nearest frame (before or after,
+    within feet_memory) where they were visible is used as the remembered feet position.
+    """
+    if "ankle_frames" not in tr:
+        tr["ankle_frames"] = np.where(~np.isnan(tr["kp"][:, ANKLES, 0]).any(axis=1))[0]   # frames with an ankle seen
+    seen = tr["ankle_frames"]
+    full = tr["box"][seen, 3] - tr["box"][seen, 1]                          # heights with the whole body in view
+    hist = {"usual_height": float(np.median(full)) if len(full) else None}
+    if len(seen):
+        j = int(seen[np.argmin(np.abs(t[seen] - t[k]))])
+        hist.update(last_feet=kp_mid(tr["kp"][j], ANKLES), last_hips=kp_mid(tr["kp"][j], HIPS), last_t=float(t[j]))
+        torsos = [x for x in (torso_len(tr["kp"][i]) for i in seen) if x]
+        if torsos:                                   # torso length when the whole body was in view
+            hist.update(torso=float(np.median(torsos)), torso_t=float(t[k]))
+    return estimate_feet(tr["kp"][k], tr["box"][k], hist, cfg, float(t[k]), info["width"], info["height"])
 
 
-def _zone_of(tracks, pair, k, info, room_zones):
-    """Named zone of the person an alert is about: the child (target), or the actor if there is none."""
+def _zone_of(tracks, pair, k, t, info, cfg, room_zones):
+    """(zone, sure) of the person an alert is about: the child (target), or the actor if there is none.
+    zone is None outside every zone or when there is no reliable position; sure is False for estimates."""
     if not room_zones or not pair:
-        return None
+        return None, False
     pid = pair[1] if pair[1] is not None else pair[0]
-    pt = _feet_point(tracks[pid], k, info) if pid in tracks else None
-    return zone_at(*pt, room_zones) if pt else None
+    if pid not in tracks:
+        return None, False
+    pt, level, source = _feet_point(tracks[pid], k, t, info, cfg)
+    zone = zone_at(*pt, room_zones) if pt else None
+    if zone is None and source not in ("ankles", "carried"):   # feet hidden, just off every zone: leg line
+        zone = body_zone(tracks[pid]["kp"][k], tracks[pid]["box"][k], pt, room_zones,
+                         info["width"], info["height"], cfg)
+    return zone, level == "high"
 
 
 # ---------------------------------------------------------------- scoring
@@ -276,8 +295,9 @@ def analyze(raw, cfg, overrides=None, zones=None, room_zones=None):
     info = raw["video"]
     for e in events:
         k = int(np.argmin(np.abs(t - e["peak_t"])))
-        e["zone"] = _zone_of(tracks, (e["actor"], e["target"]), k, info, room_zones)
-    zone = [_zone_of(tracks, rpair[k], k, info, room_zones) if rpair[k] else None for k in range(K)]
+        e["zone"], e["zone_sure"] = _zone_of(tracks, (e["actor"], e["target"]), k, t, info, cfg, room_zones)
+    where = [_zone_of(tracks, rpair[k], k, t, info, cfg, room_zones) if rpair[k] else (None, False) for k in range(K)]
+    zone, zone_sure = [w[0] for w in where], [w[1] for w in where]
     notes = []
     if not adults:
         notes.append("No adult found. Check the roles table and correct them if needed.")
@@ -285,7 +305,7 @@ def analyze(raw, cfg, overrides=None, zones=None, room_zones=None):
         notes.append("No child found. If someone is playing the child, mark them as child in the roles table.")
     return {
         "t": t.tolist(), "risk": risk.round(1).tolist(), "type": rtype,
-        "pair": [list(p) if p else None for p in rpair], "zone": zone,
+        "pair": [list(p) if p else None for p in rpair], "zone": zone, "zone_sure": zone_sure,
         "roles": {str(k): v for k, v in roles.items()},
         "wrist_speed": {str(k): [None if (v is None or np.isnan(v)) else round(v, 2) for v in vals]
                         for k, vals in wrist_speed.items()},

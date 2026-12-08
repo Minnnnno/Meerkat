@@ -48,7 +48,9 @@ def main():
         print(f"  #{e['id']}  {e['start']}-{e['end']}s  peak {e['peak_t']}s  risk {e['risk']}  "
               f"possible {e['type']} - review  person {e['actor']}"
               + (f" -> {e['target']}" if e['target'] is not None else "")
-              + (f"  in {e['zone']}" if e.get("zone") else ("  (outside named zones)" if a.room else "")))
+              + (f"  in {e['zone']}" + ("" if e.get("zone_sure", True) else " (estimated)") if e.get("zone")
+                 else (("  (outside named zones)" if e.get("zone_sure", True) else "  (zone unclear: feet hidden)")
+                       if a.room else "")))
     peak = max(res["risk"]) if res["risk"] else 0
     print(f"\nHighest risk anywhere: {peak}")
     print(f"Output folder: {out}")
