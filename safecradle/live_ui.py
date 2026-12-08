@@ -58,6 +58,7 @@ CSS = """
 .sc-zone .sc-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-zone .sc-count { margin-left: auto; font-size: 18px; font-weight: 700; min-width: 1.5em; text-align: right; }
 .sc-who { display: flex; gap: 3px; }
+.sc-zone .sc-limit { font-size: 12px; font-weight: 600; opacity: .6; }
 .sc-pip { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 .sc-kind { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; white-space: nowrap;
            color: var(--alert); border: 1px solid var(--alert); }
@@ -115,8 +116,18 @@ def role_label(p):
 
 
 def who(p):
-    """'Child 3' for a person or an alert."""
+    """'Child 3' for a person or an alert; '4 children' / '1 person' for a people-limit alert."""
+    if p.get("kind") == "crowd":
+        n = p["count"]
+        if p.get("alert_for") == "anyone":
+            return f"{n} {'person' if n == 1 else 'people'}"
+        return f"{n} {'child' if n == 1 else 'children'}"
     return f"{role_label(p)} {p['id']}"
+
+
+def kind_note(a):
+    """'out of bounds' / 'watch' / 'limit 3' (too many people): the kind of an alert, in brackets after the zone."""
+    return f"limit {a['limit']}" if a["kind"] == "crowd" else ZONE_KINDS[a["kind"]].lower()
 
 
 def _ui(inner):
@@ -149,7 +160,7 @@ def banner_html(active):
         return ""
     rows = "".join(
         f'<div class="sc-row">🚨 <span><b>{escape(who(a))}</b> in <b>{escape(a["zone"])}</b> '
-        f'({ZONE_KINDS[a["kind"]].lower()})</span><span class="sc-time">since {clock(a["wall"])}</span></div>'
+        f'({kind_note(a)})</span><span class="sc-time">since {clock(a["wall"])}</span></div>'
         for a in sorted(active, key=lambda a: a["start"]))
     return _ui(f'<div class="sc-banner">{rows}</div>')
 
@@ -201,8 +212,12 @@ def _js(value):
 
 
 def notify_message(a):
-    """(title, body, tag) for one alert: 'SafeCradle: Out of bounds', 'Child 3 in Kitchen'."""
-    return (f"SafeCradle: {ZONE_KINDS[a['kind']]}", f"{who(a)} in {a['zone']}", f"{a['id']}|{a['zone']}|{a['start']}")
+    """(title, body, tag) for one alert: 'SafeCradle: Out of bounds', 'Child 3 in Kitchen'
+    (too many people: 'SafeCradle: Too many people', '4 children in Slide (limit 3)')."""
+    if a["kind"] == "crowd":
+        return ("SafeCradle: Too many people", f"{who(a)} in {a['zone']} (limit {a['limit']})",
+                f"crowd|{a['zone']}|{a['start']}")
+    return f"SafeCradle: {ZONE_KINDS[a['kind']]}", f"{who(a)} in {a['zone']}", f"{a['id']}|{a['zone']}|{a['start']}"
 
 
 def notify_html(new_alerts, sound=True, notify=True):
@@ -230,6 +245,7 @@ def tiles_html(people):
 def zone_cards_html(people, room_zones, alerting=()):
     """A card per zone (room order), then 'outside' / 'unclear' cards when anyone is there."""
     kinds = {z["name"]: alert_settings(z)["kind"] for z in room_zones}
+    limits = {z["name"]: alert_settings(z)["max_people"] for z in room_zones}
     cards = []
     for zone, ppl in zone_summary(people, room_zones).items():
         if zone in (OUTSIDE, UNCLEAR) and not ppl:
@@ -239,8 +255,10 @@ def zone_cards_html(people, room_zones, alerting=()):
         badge = f'<span class="sc-kind">{ZONE_KINDS[kind]}</span>' if kind != "normal" else ""
         pips = "".join(f'<span class="sc-pip" style="--c:{ROLE_COLOUR.get(p["role"], "var(--unsure)")}" '
                        f'title="{escape(who(p))}"></span>' for p in ppl[:12])
+        limit = limits.get(zone)
+        of = f'<span class="sc-limit"> / {limit}</span>' if limit is not None else ""   # people limit
         cards.append(f'<div class="sc-zone {cls}"><span class="sc-name">{escape(zone)}</span>{badge}'
-                     f'<span class="sc-who">{pips}</span><span class="sc-count">{len(ppl)}</span></div>')
+                     f'<span class="sc-who">{pips}</span><span class="sc-count">{len(ppl)}{of}</span></div>')
     return _ui(f'<div class="sc-zones">{"".join(cards)}</div>')
 
 
@@ -248,7 +266,7 @@ def alerts_html(log, now_wall=None, limit=50):
     """Alert history, newest first. Ongoing alerts show 'ongoing since', ended ones how long they lasted."""
     if not log:
         return _ui('<div class="sc-none">No alerts yet. Alerts appear here when someone enters an '
-                   'Out of bounds or Watch zone (set on Room setup or with Edit zones).</div>')
+                   'Out of bounds or Watch zone, or a zone has more people than its limit (set on Room setup or with Edit zones).</div>')
     now_wall = time.time() if now_wall is None else now_wall
     ongoing = sum(a["end"] is None for a in log)
     summary = f'{len(log)} alert{"s" if len(log) != 1 else ""}' + (f" · <b>{ongoing} ongoing</b>" if ongoing else "")
@@ -258,7 +276,7 @@ def alerts_html(log, now_wall=None, limit=50):
                   else f"{fmt_secs(a['end'] - a['start'])}")
         fresh = " sc-fresh" if now_wall - a["wall"] < 5 else ""
         rows.append(f'<tr class="{fresh.strip()}"><td>{clock(a["wall"])}</td><td>{escape(who(a))}</td>'
-                    f'<td>{escape(a["zone"])}</td><td>{ZONE_KINDS[a["kind"]]}</td><td>{status}</td></tr>')
+                    f'<td>{escape(a["zone"])}</td><td>{escape(kind_note(a).capitalize())}</td><td>{status}</td></tr>')
     more = f'<div class="sc-summary">{len(log) - limit} older not shown</div>' if len(log) > limit else ""
     return _ui(f'<div class="sc-summary">{summary}</div><table class="sc-table"><tr><th>Time</th><th>Who</th>'
                f'<th>Zone</th><th>Kind</th><th>Status</th></tr>{"".join(rows)}</table>{more}')
@@ -348,7 +366,7 @@ def empty_review_html():
 
 def safeguards_html():
     return _ui('<div class="sc-foot"><b>Safeguards:</b> flags are for human review only, never a verdict or automatic '
-               'report. Video is processed on this computer. Cameras only in areas the school has disclosed; never '
+               'report. Video is processed on this computer and faces are blurred. Cameras only in areas the school has disclosed; never '
                'toilets or changing areas. Test only with staged clips.</div>')
 
 

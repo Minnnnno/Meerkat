@@ -390,7 +390,7 @@ def _on_zones_change(key):
 
 
 def _set(key, zid, field, widget_key):
-    """A zone setting changed in the list: kind, alert_for or watch_seconds."""
+    """A zone setting changed in the list: kind, alert_for, watch_seconds or max_people."""
     for i, z in enumerate(st.session_state[key]):
         if z["id"] == zid:
             st.session_state[key][i] = clean_zones([{**alert_settings(z), **z,
@@ -428,13 +428,13 @@ def zone_panel(key, image, doc):
         if not ss[key]:
             st.caption("No zones yet. Drag on the picture to draw one, then shape it to the floor.")
         for i, z in enumerate(ss[key]):
-            c_dot, c_name, c_kind, c_del = st.columns([0.25, 2.2, 1.6, 0.6], vertical_alignment="bottom")
+            c_dot, c_name, c_kind, c_max, c_del = st.columns([0.25, 1.9, 1.5, 0.95, 0.55], vertical_alignment="bottom")
             c_dot.markdown(f"<div style='width:14px;height:14px;border-radius:3px;margin-bottom:12px;"
                            f"background:{COLOURS[i % len(COLOURS)]}'></div>", unsafe_allow_html=True)
             s = alert_settings(z)
-            wk = {f: f"{key}_{f}_{z['id']}" for f in ("name", "kind", "alert_for", "watch_seconds")}
+            wk = {f: f"{key}_{f}_{z['id']}" for f in ("name", "kind", "alert_for", "watch_seconds", "max_people")}
             for f, v in (("name", z["name"]), *s.items()):
-                if ss.get(wk[f]) != v:
+                if wk[f] not in ss or ss[wk[f]] != v:   # (set even when None: an empty limit box)
                     ss[wk[f]] = v              # keep the widgets in step with the zone (undo, picture edits)
             c_name.text_input("Zone name", key=wk["name"], on_change=_rename, args=(key, z["id"]),
                               label_visibility="collapsed")
@@ -442,13 +442,21 @@ def zone_panel(key, image, doc):
                              on_change=_set, args=(key, z["id"], "kind", wk["kind"]), label_visibility="collapsed",
                              help="Normal: only shows who is there. Out of bounds: alerts as soon as someone "
                                   "is in it. Watch: alerts when someone stays in it longer than a set time.")
+            c_max.number_input("Max people", value=None, min_value=0, max_value=50, step=1, key=wk["max_people"],
+                               # value=None: the box may be empty (no limit); without it, clearing brings 0 back
+                               placeholder="Max", label_visibility="collapsed",
+                               on_change=_set, args=(key, z["id"], "max_people", wk["max_people"]),
+                               help="People limit: alert the teacher when more than this many people are in this "
+                                    "zone for 2 seconds (children and unsure people, or anyone if Alert for is "
+                                    "Anyone). Leave empty for no limit.")
             c_del.button("🗑", key=f"{key}_del_{z['id']}", help="Delete this zone (Undo brings it back)",
                          on_click=_delete, args=(key, z["id"]))
-            if s["kind"] != "normal":
+            if s["kind"] != "normal" or s["max_people"] is not None:
                 _, c_who, c_secs = st.columns([0.25, 2.2, 2.2], vertical_alignment="bottom")
                 c_who.selectbox("Alert for", list(ALERT_FOR), format_func=ALERT_FOR.get, key=wk["alert_for"],
                                 on_change=_set, args=(key, z["id"], "alert_for", wk["alert_for"]),
-                                help="Children: children, and people not yet known to be adults (so a child "
+                                help="Who sets off this zone's alerts and counts toward its people limit. "
+                                     "Children: children, and people not yet known to be adults (so a child "
                                      "seen only partly is not missed). Anyone: everybody.")
                 if s["kind"] == "watch":
                     c_secs.number_input("After (seconds)", min_value=0.0, max_value=600.0, step=1.0,

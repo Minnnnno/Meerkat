@@ -3,6 +3,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .privacy import HeadMemory, blur_faces
 from .rooms import ZONE_KINDS, alert_settings, zone_points
 
 EDGES = [(5, 7), (7, 9), (6, 8), (8, 10), (5, 6), (5, 11), (6, 12), (11, 12),
@@ -55,7 +56,10 @@ def draw_room_zones(img, zones, W, H, top=0, active=(), alerting=()):
         col = ZONE_COL if kind == "normal" else RED
         width = 4 if z["name"] in alerting else 2 if z["name"] in active else 1
         cv2.polylines(img, [pts], True, col, width, cv2.LINE_AA)
-        label = z["name"] if kind == "normal" else f"{z['name']} ({ZONE_KINDS[kind].lower()})"
+        notes = ([] if kind == "normal" else [ZONE_KINDS[kind].lower()])
+        if alert_settings(z)["max_people"] is not None:
+            notes.append(f"max {alert_settings(z)['max_people']}")
+        label = z["name"] + (f" ({', '.join(notes)})" if notes else "")
         x, y = min(pts.tolist(), key=lambda p: (p[1], p[0]))   # label on the top-most corner
         (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
         x = min(max(x, 0), max(W - tw - 6, 0))
@@ -138,6 +142,8 @@ def render(video_path, raw, result, cfg, out_dir, progress=None):
         for k in np.where((t >= e["start"] - 0.5) & (t <= e["end"] + 0.5))[0]:
             flagged[k] |= {e["actor"], e["target"]}
 
+    heads = HeadMemory(cfg.get("blur_hold", 1.0)) if cfg.get("blur_faces", 1) else None
+
     cap = cv2.VideoCapture(str(video_path))
     idx, last = 0, max(by_frame) if by_frame else 0
     while idx <= last:
@@ -147,6 +153,8 @@ def render(video_path, raw, result, cfg, out_dir, progress=None):
         if idx in by_frame:
             k, f = by_frame[idx]
             img = cv2.resize(frame, (W, H)) if scale != 1.0 else frame.copy()
+            if heads is not None:                     # before any drawing, so labels stay sharp
+                blur_faces(img, f["people"], cfg, scale=scale, memory=heads, t=f["t"])
             for z in result.get("zones", []):
                 cv2.rectangle(img, (int(z[0] * W), int(z[1] * H)), (int(z[2] * W), int(z[3] * H)), (0, 215, 255), 2)
             draw_room_zones(img, result.get("room_zones", []), W, H, top=44)

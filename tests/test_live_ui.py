@@ -173,3 +173,23 @@ def test_notify_html_zone_name_cannot_break_out_of_the_script():
     body = html[len("<script>"):-len("</script>")]
     assert "<" not in body and ">" not in body and "&" not in body
 
+
+
+def test_crowd_alert_wording():
+    a = {"id": None, "role": None, "zone": "Slide <2>", "kind": "crowd", "count": 4, "most": 4, "limit": 3,
+         "alert_for": "children", "start": 1.0, "end": None, "wall": 1000.0}
+    assert ui.who(a) == "4 children" and ui.who(dict(a, count=1)) == "1 child"
+    assert ui.who(dict(a, alert_for="anyone")) == "4 people" and ui.who(dict(a, alert_for="anyone", count=1)) == "1 person"
+    banner = ui.banner_html([a])
+    assert "<b>4 children</b> in <b>Slide &lt;2&gt;</b> (limit 3)" in banner
+    assert ui.notify_message(a) == ("SafeCradle: Too many people", "4 children in Slide <2> (limit 3)",
+                                    "crowd|Slide <2>|1.0")
+    assert "<2>" not in ui.notify_html([a])                                     # zone name cannot end the script
+    assert "Limit 3" in ui.alerts_html([a], now_wall=1000.0)
+
+
+def test_zone_card_shows_people_limit():
+    zones = [{"name": "Slide", "points": [], "max_people": 2}, {"name": "Mat", "points": []}]
+    html = ui.zone_cards_html([person(1, "child", "Slide")], zones)
+    cards = html.split('<div class="sc-zone ')[1:]
+    assert '1<span class="sc-limit"> / 2</span>' in cards[0] and "sc-limit" not in cards[1]

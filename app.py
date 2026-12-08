@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from safecradle import live_ui as ui
+from safecradle import privacy
 from safecradle.analyze import analyze
 from safecradle.config import DEFAULTS
 from safecradle.pipeline import get_raw, load_zones, room_zones_for, run_dir, save_zones
@@ -35,6 +36,12 @@ with st.sidebar:
     cfg["frame_stride"] = st.select_slider("Analyse every Nth frame", [1, 2, 3, 4], value=DEFAULTS["frame_stride"])
     cfg["max_seconds"] = st.number_input("Max seconds of video", 10, 3600, DEFAULTS["max_seconds"], 10)
     cfg["conf"] = st.slider("Person confidence", 0.1, 0.9, DEFAULTS["conf"], 0.05)
+
+    st.header("Privacy")
+    cfg["blur_faces"] = int(st.checkbox("Blur faces", value=bool(DEFAULTS["blur_faces"]),
+                                        help="Pixelate each person's head on the annotated video and event "
+                                             "snapshots. Switch off only when someone must be identified, then "
+                                             "press Re-run detection (the pose model does not run again)."))
 
     st.header("Detection (instant)")
     cfg["child_ratio"] = st.slider("Child if shorter than this x tallest person", 0.4, 0.95, DEFAULTS["child_ratio"], 0.05)
@@ -72,12 +79,21 @@ if up is not None:
 elif pick != "—":
     video_path = VIDEOS / pick
 
+@st.cache_data(show_spinner="Blurring faces...", max_entries=4)
+def first_frame(path, mtime, blur):
+    """The video's first frame (faces blurred unless switched off), or None. mtime: a new file is read again."""
+    cap = cv2.VideoCapture(path)
+    ok, frame = cap.read()
+    cap.release()
+    if not ok:
+        return None
+    return privacy.blur_snapshot(frame, DEFAULTS) if blur else frame
+
+
 if video_path is not None:
     with st.expander("Mark tables or other furniture nobody should stand on"):
-        cap = cv2.VideoCapture(str(video_path))
-        ok, first = cap.read()
-        cap.release()
-        if ok:
+        first = first_frame(str(video_path), video_path.stat().st_mtime, bool(cfg["blur_faces"]))
+        if first is not None:
             saved = load_zones(video_path)
             key = video_path.name
             n = st.number_input("Number of surfaces", 0, 3, min(len(saved), 3), key=f"zn{key}")

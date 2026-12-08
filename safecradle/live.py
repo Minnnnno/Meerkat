@@ -518,7 +518,8 @@ def zone_summary(people, room_zones):
 
 
 class ZoneAlerts:
-    """Alerts for people in out-of-bounds and watch zones (see rooms.alert_settings).
+    """Alerts for people in out-of-bounds and watch zones, and for zones over their people limit
+    (see rooms.alert_settings).
 
     update(people, t) takes ZoneTracker.update's output and returns (active, new): the alerts going on now
     and the ones that started this frame. new is what a phone / watch notifier would send. log keeps every
@@ -528,16 +529,26 @@ class ZoneAlerts:
     A zone is entered only after the tracker's zone_hold, so stepping on a boundary does not alert, and an
     alert ends only once the person has been out of the zone (or out of sight) for end_grace seconds, so a
     missed detection or two does not end it and start it again.
+
+    A people limit (max_people, on a zone of any kind) alerts once for the whole zone, not per person: when more
+    than max_people who count (alert_for) have been in it for crowd_hold seconds. Such an alert has kind "crowd",
+    id and role None, and also
+        {"count": people in it now, "most": the highest count, "limit": max_people, "alert_for"}
+    Its start is when the count went over the limit; it ends once the count has been at or under it for end_grace.
     """
 
-    def __init__(self, room_zones, end_grace=2.0, log=None):
+    def __init__(self, room_zones, end_grace=2.0, log=None, crowd_hold=2.0):
         self.end_grace = end_grace
+        self.crowd_hold = crowd_hold
+        self.over_since = {}   # zone name -> when its count went over its people limit
         from .rooms import alert_settings
-        self.zones = {}
+        self.zones, self.limits = {}, {}   # zone name -> settings: per-person kinds / people limits
         for z in room_zones or []:
             s = alert_settings(z)
             if s["kind"] != "normal":
                 self.zones[z["name"]] = s
+            if s["max_people"] is not None:
+                self.limits[z["name"]] = s
         self.active = {}   # (person id, zone name) -> alert
         self.log = [] if log is None else log   # pass a list to keep one log across restarts
 
@@ -564,6 +575,25 @@ class ZoneAlerts:
             self.active[key]["role"] = p["role"]   # may become known (or be tagged) while it goes on
             self.active[key]["tagged"] = p.get("tagged", False)
             self.active[key]["seen"] = t
+        for zone, s in self.limits.items():
+            n = sum(1 for p in people if p["zone"] == zone and p.get("known", True) and self._counts(p, s))
+            key = ("crowd", zone)
+            if n <= s["max_people"]:
+                self.over_since.pop(zone, None)
+                continue
+            since = self.over_since.setdefault(zone, t)
+            if key not in self.active and t - since < self.crowd_hold:
+                continue                                      # not over the limit long enough yet
+            now.add(key)
+            if key not in self.active:
+                a = {"id": None, "role": None, "zone": zone, "kind": "crowd", "count": n, "most": n,
+                     "limit": s["max_people"], "alert_for": s["alert_for"], "start": since, "end": None,
+                     "wall": wall - (t - since)}
+                self.active[key] = a
+                self.log.append(a)
+                new.append(a)
+            a = self.active[key]
+            a["count"], a["most"], a["seen"] = n, max(a["most"], n), t
         for key in [k for k, a in self.active.items() if k not in now and t - a["seen"] > self.end_grace]:
             a = self.active.pop(key)                          # left the zone, or out of sight
             a["end"] = a.pop("seen")

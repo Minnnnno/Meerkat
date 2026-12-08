@@ -135,8 +135,11 @@ def clean_zones(zones):
         clean = {"id": str(z.get("id") or f"z{n}"), "name": str(z.get("name") or f"Zone {n}").strip(),
                  "points": pts}
         settings = alert_settings(z)
-        if settings["kind"] != "normal":                # normal zones stay {"id", "name", "points"}
+        most = settings.pop("max_people")
+        if settings["kind"] != "normal":                # normal zones carry no kind settings
             clean.update(settings)
+        if most is not None:                            # a people limit, on a zone of any kind
+            clean["max_people"], clean["alert_for"] = most, settings["alert_for"]
         out.append(clean)
     return out
 
@@ -145,20 +148,27 @@ def clean_zones(zones):
 # A zone's kind: "normal" only tracks who is where; "out_of_bounds" alerts as soon as someone is in it;
 # "watch" alerts when someone stays in it for watch_seconds. alert_for says who counts: "children" (children
 # and people not yet known to be adults, so an unsure child is not missed) or "anyone".
+# Any zone, of any kind, may also have a people limit, max_people: one alert for the zone when more than that
+# many people (who count, as above) are in it. None = no limit.
 ZONE_KINDS = {"normal": "Normal", "out_of_bounds": "Out of bounds", "watch": "Watch"}
 ALERT_FOR = {"children": "Children", "anyone": "Anyone"}
 WATCH_SECONDS = 10.0
 
 
 def alert_settings(z):
-    """{"kind", "alert_for", "watch_seconds"} of a zone; missing or unknown values get the defaults."""
+    """{"kind", "alert_for", "watch_seconds", "max_people"} of a zone; missing or unknown values get the defaults
+    (max_people None: no people limit)."""
     kind = z.get("kind") if z.get("kind") in ZONE_KINDS else "normal"
     who = z.get("alert_for") if z.get("alert_for") in ALERT_FOR else "children"
     try:
         secs = max(0.0, float(z.get("watch_seconds", WATCH_SECONDS)))
     except (TypeError, ValueError):
         secs = WATCH_SECONDS
-    return {"kind": kind, "alert_for": who, "watch_seconds": secs}
+    try:
+        most = None if z.get("max_people") is None else max(0, int(z["max_people"]))
+    except (TypeError, ValueError):
+        most = None
+    return {"kind": kind, "alert_for": who, "watch_seconds": secs, "max_people": most}
 
 
 def distance_to_zone(x, y, zone):

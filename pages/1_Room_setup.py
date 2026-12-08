@@ -5,6 +5,7 @@ Run the app (streamlit run app.py) and open "Room setup" in the sidebar.
 2. Drag on the picture to draw a zone, then drag its corners to follow the floor (add or remove
    corners for odd shapes). Name it.
 3. Save the room. On the main page, pick the room: every flagged event says which zone it happened in.
+Every new picture has the faces of the people in it blurred before it is used or saved (privacy.py).
 """
 import sys
 from pathlib import Path
@@ -14,6 +15,8 @@ import numpy as np
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so safecradle imports work
+from safecradle import privacy  # noqa: E402
+from safecradle.config import DEFAULTS  # noqa: E402
 from safecradle.rooms import (find_overlaps, grab_frame, list_rooms, load_room, load_snapshot,  # noqa: E402
                               save_room, shape_mismatch)
 from safecradle.zone_editor import zone_panel  # noqa: E402
@@ -26,7 +29,10 @@ VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
 
 # ---------------------------------------------------------------- state helpers
 def use_frame(frame, source):
-    """New picture; the zones are kept. Warn if its shape differs, since the zones may then not line up."""
+    """New picture; the zones are kept. Warn if its shape differs, since the zones may then not line up.
+    Faces are blurred first (privacy.py): this picture is saved as the room's snapshot."""
+    with st.spinner("Blurring faces..."):
+        frame = privacy.blur_snapshot(frame, DEFAULTS)
     old = ss.snap
     ss.shape_warn = None
     if old is not None and ss.zones and shape_mismatch(old.shape, frame.shape):

@@ -55,6 +55,7 @@ DEFAULTS = {
     "zone_margin": 0.03,           # stay in the current zone while within this share of the picture of its edge
     "role_min_frames": 10,         # whole-body frames needed before a person is called adult or child ("unsure" until then)
     "role_margin": 0.07,           # once decided, the role only changes when this far past child_ratio on the other side
+    "crowd_hold": 2.0,             # a zone with a people limit alerts once it has been over it for this many seconds
     "live_roles": "tagged",        # "tagged": everyone is a child unless tagged as teacher; "auto": guess from body size
     "tracker": "botsort_reid.yaml",  # tracker settings: a file in safecradle/ (BoT-SORT, long buffer, re-ID) or an
                                    # ultralytics one such as "bytetrack.yaml" (the old tracker; IDs switch more)
@@ -66,6 +67,14 @@ DEFAULTS = {
     "hip_drop": 1.5,               # ...and this many below the hips when standing (try ~1.0 for a seated room)
     "box_complete": 0.85,          # trust the box bottom only if the box is at least this share of the usual height
     "body_min": 0.15,              # estimate outside every zone: use the zone the leg line mostly crosses (>= this share)
+
+    # --- Privacy (see privacy.py) ---
+    "blur_faces": 1,               # pixelate every detected person's head on the video and pictures (0 = off)
+    "blur_pad": 1.0,               # make the blurred head area this much bigger (try 1.3 if hair or chins show)
+    "blur_box_top": 0.25,          # no face or shoulders seen: blur this top share of the person's box
+    "blur_hold": 1.0,              # keep blurring where a head was for this many seconds after the person is missed
+    "blur_snap_conf": 0.15,        # still pictures (room snapshots): look harder for people, since a missed one is
+    "blur_snap_imgsz": 1280,       # ...not blurred; on the sample classroom this found 21 people instead of 9
 
     # --- Output ---
     "render_width": 960,

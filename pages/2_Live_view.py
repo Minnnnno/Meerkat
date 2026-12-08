@@ -8,7 +8,8 @@ Run the app (streamlit run app.py) and open "Live view" in the sidebar.
 "Edit zones" pauses on the current picture to reshape the room's zones, then carries on.
 Roles: everyone counts as a child unless tagged as the teacher by ID (under the video); "Guess adult/child from
 body size" switches to the size-based guess instead (tags still win).
-Nothing is recorded: frames are only kept in memory while the view is running.
+Nothing is recorded: frames are only kept in memory while the view is running. Faces are blurred (privacy.py):
+on screen unless "Blur faces" is switched off, and always in a picture kept for Edit zones / the room snapshot.
 
 The camera, model and tracker are kept in session state while running, so ticking a checkbox (which
 reruns this page) carries on where it was instead of starting again. If the page is left, the camera
@@ -23,6 +24,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so safecradle imports work
 from safecradle import live_ui as ui  # noqa: E402
+from safecradle import privacy  # noqa: E402
 from safecradle.config import DEFAULTS  # noqa: E402
 from safecradle.live import FrameSource, ZoneAlerts, ZoneTracker, detect_people  # noqa: E402
 from safecradle.render import draw_live  # noqa: E402
@@ -96,7 +98,8 @@ def start_edit(room, source):
     stop_session()
     if frame is None:
         try:
-            frame = grab_frame(source)
+            with st.spinner("Blurring faces..."):
+                frame = privacy.blur_snapshot(grab_frame(source), DEFAULTS)   # saved as the room's snapshot
         except ValueError as e:
             ss.live_msg = f"{e}. Check the camera is connected and the source is right."
             return
@@ -182,9 +185,12 @@ if ss.live_edit:
     e3.caption(":orange[Unsaved changes]" if ss.get("edit_zones_dirty") else "")
     st.stop()
 
-o1, o2, o4, o5, o3 = st.columns([1, 1.4, 1.6, 1.8, 1.2], vertical_alignment="center")
+o1, o6, o2, o4, o5, o3 = st.columns([1, 1, 1.4, 1.6, 1.8, 1.2], vertical_alignment="center")
 o1.toggle("Show zones", value=True, key="show_zones", help="Draw the room's zones on the video. "
           "Zones with an alert going on are always drawn.")
+o6.toggle("Blur faces", value=True, key="blur_faces",
+          help="Pixelate each person's head on the video, for privacy. Switch off only when someone must be "
+               "identified. Pictures kept for Edit zones and the room snapshot are always blurred.")
 o2.toggle("Show estimated feet", key="show_feet",
           help="Draws a dot where each person is taken to be standing, with a letter for how it "
                "was worked out: A ankles seen, M feet remembered, K from the knees, H from the "
@@ -251,9 +257,10 @@ if sess is None:
         ss.live_msg = f"{e}. Check the camera is connected and the source is right."
         st.rerun()
     ss.live = {"cfg": cfg, "model": model, "src": src, "tracker": ZoneTracker(room["zones"], cfg, role_ref=room.get("role_ref")),
-               "alerts": ZoneAlerts(room["zones"], log=ss.alert_log),
+               "alerts": ZoneAlerts(room["zones"], log=ss.alert_log, crowd_hold=cfg["crowd_hold"]),
                "snapshot": load_snapshot(room_name), "zones": room["zones"], "frame": None,
                "room": room["name"], "source_label": ui.source_label(source), "wall0": None,
+               "blur_mem": privacy.HeadMemory(cfg["blur_hold"]),
                "t_start": time.monotonic(), "t_prev": None, "fps": 0.0, "warn": None, "checked": False}
 
 
@@ -322,7 +329,9 @@ def live_frame():
         active, new = sess["alerts"].update(people, t)   # (new: what a phone / watch notifier would send)
         if new and ss.get("alert_notify", True):
             notify_slot.html(ui.notify_html(new), unsafe_allow_javascript=True)
-        sess["frame"] = frame
+        clean = privacy.blur_faces(frame.copy(), people, cfg, memory=sess["blur_mem"], t=t)
+        sess["frame"] = clean                 # the picture Edit zones / the room snapshot use: always blurred
+        picture = clean if ss.get("blur_faces", True) else frame
         now = time.monotonic()
         if sess["t_prev"] is not None:   # smoothed frames per second
             rate = 1 / max(now - sess["t_prev"], 1e-6)
@@ -331,7 +340,7 @@ def live_frame():
 
         alerting = {a["zone"] for a in active}
         drawn = zones if show_zones else [z for z in zones if z["name"] in alerting]   # alert zones always show
-        frame_slot.image(draw_live(frame, people, drawn, cfg, show_feet=show_feet, alerting=alerting),
+        frame_slot.image(draw_live(picture, people, drawn, cfg, show_feet=show_feet, alerting=alerting),
                          channels="BGR", width="stretch")
         if sess["warn"]:
             put(warn_slot, "warn", ui._ui(f'<div class="sc-none">⚠ {sess["warn"]}</div>'))

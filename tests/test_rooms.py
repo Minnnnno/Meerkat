@@ -145,11 +145,16 @@ def test_alert_settings_kept_through_clean_and_save(tmp_path):
     door = {"id": "d", "name": "Door", "points": pts, "kind": "watch", "alert_for": "anyone", "watch_seconds": 5}
     mat = {"id": "m", "name": "Mat", "points": pts, "kind": "normal", "alert_for": "anyone"}
     junk = {"id": "j", "name": "Junk", "points": pts, "kind": "lava", "watch_seconds": "soon"}
-    out = clean_zones([door, mat, junk])
-    assert out[0] == {**door, "watch_seconds": 5.0}
+    slide = {"id": "s", "name": "Slide", "points": pts, "max_people": "2"}            # a limit on a normal zone
+    out = clean_zones([door, mat, junk, slide])
+    assert out[0] == {**door, "watch_seconds": 5.0}                                     # no limit: no max_people
     assert out[1] == {"id": "m", "name": "Mat", "points": pts}           # normal zones carry no settings
     assert out[2] == {"id": "j", "name": "Junk", "points": pts}          # unknown kind: normal
-    assert alert_settings({"name": "old"}) == {"kind": "normal", "alert_for": "children", "watch_seconds": 10.0}
+    assert out[3] == {"id": "s", "name": "Slide", "points": pts, "max_people": 2, "alert_for": "children"}
+    assert alert_settings({"name": "old"}) == {"kind": "normal", "alert_for": "children", "watch_seconds": 10.0,
+                                               "max_people": None}
+    assert alert_settings({"max_people": "lots"})["max_people"] is None                # junk: no limit
+    assert alert_settings({"max_people": -2})["max_people"] == 0
     save_room("R", [door], root=tmp_path)
     assert load_room("R", root=tmp_path)["zones"][0]["kind"] == "watch"
 

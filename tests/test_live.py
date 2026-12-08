@@ -415,21 +415,23 @@ def test_live_page_forget_adult_size(tmp_path, monkeypatch):
     assert at.toast and "Forgot" in at.toast[0].value
 
 
-def test_live_page_edit_zones_saves_room(tmp_path, monkeypatch):
+def test_live_page_edit_zones_saves_room(tmp_path, monkeypatch, no_pose_model):
     from streamlit.testing.v1 import AppTest
     from safecradle.rooms import load_room, save_room
     monkeypatch.chdir(tmp_path)
     _clip(tmp_path / "videos" / "c.avi")
     save_room("Room 2", [DOOR], source="clip c.avi")
     at = AppTest.from_file(PAGE).run()
-    assert [c.label for c in at.toggle] == ["Show zones", "Show estimated feet", "Sound & notifications",
-                                            "Guess adult/child from body size"]
+    assert [c.label for c in at.toggle] == ["Show zones", "Blur faces", "Show estimated feet",
+                                            "Sound & notifications", "Guess adult/child from body size"]
+    assert at.toggle(key="blur_faces").value is True     # faces blurred unless switched off
     assert at.toggle(key="guess_roles").value is False   # default: everyone a child unless tagged as teacher
     assert at.toggle(key="alert_notify").value is True   # on by default; its setup script is on the page
     assert any("__safecradle" in h.proto.body for h in at.get("html"))
     [b for b in at.button if b.label == "Edit zones"][0].click().run()
     assert not at.exception
     assert at.session_state["live_edit"] and at.session_state["edit_zones"] == [DOOR]
+    assert len(no_pose_model) == 1                                      # the camera picture was blurred
     at.session_state["edit_zones"] = [DOOR, MAT]                       # as if drawn in the editor
     at.run()
     [b for b in at.button if b.label == "Save"][0].click().run()
@@ -454,7 +456,7 @@ def test_live_page_edit_zones_cancel_keeps_room(tmp_path, monkeypatch):
     assert load_room("Room 2")["zones"] == [DOOR]
 
 
-def test_setup_page_warns_when_new_picture_has_another_shape(tmp_path, monkeypatch):
+def test_setup_page_warns_when_new_picture_has_another_shape(tmp_path, monkeypatch, no_pose_model):
     import cv2
     import numpy as np
     (tmp_path / "videos").mkdir()
@@ -466,6 +468,7 @@ def test_setup_page_warns_when_new_picture_has_another_shape(tmp_path, monkeypat
     assert not at.warning
     [b for b in at.button if b.label == "Use first frame"][0].click().run()
     assert at.session_state["zones"] == [DOOR]                         # zones kept
+    assert no_pose_model == [(96, 96, 3)]                              # the new picture had faces blurred first
     assert any("different shape" in w.value for w in at.warning)
 
 
@@ -657,6 +660,54 @@ def test_no_alert_without_alert_zones_or_unknown_position():
     assert al.update([seen(1, "Store", 5.0, known=False)], 1.0) == ([], [])
 
 
+def crowd_room(limit=3, who="children"):
+    from safecradle.rooms import clean_zones
+    pts = [[0, 0], [0.5, 0], [0.5, 0.5], [0, 0.5]]
+    return clean_zones([{"id": "c", "name": "Slide", "points": pts, "max_people": limit, "alert_for": who},
+                        {"id": "o", "name": "Store", "points": [[0.5, 0.5], [1, 0.5], [1, 1], [0.5, 1]],
+                         "kind": "out_of_bounds"}])
+
+
+def test_crowd_zone_alerts_once_when_over_the_limit_long_enough():
+    from safecradle.live import ZoneAlerts
+    al = ZoneAlerts(crowd_room(3), crowd_hold=2.0)
+    three = [seen(i, "Slide", 5.0) for i in range(3)]
+    assert al.update(three, 0.0, wall=100.0) == ([], [])                       # at the limit: fine
+    four = three + [seen(9, "Slide", 0.0)]
+    assert al.update(four, 1.0, wall=101.0) == ([], [])                        # over, but not for 2 s yet
+    active, new = al.update(four, 3.0, wall=103.0)
+    assert len(new) == 1 and new[0]["kind"] == "crowd" and new[0]["id"] is None
+    a = new[0]
+    assert (a["zone"], a["count"], a["most"], a["limit"], a["start"], a["wall"]) == ("Slide", 4, 4, 3, 1.0, 101.0)
+    active, new = al.update(four + [seen(10, "Slide", 0.0)], 4.0, wall=104.0)
+    assert new == [] and len(active) == 1 and active[0]["count"] == 5 and active[0]["most"] == 5
+    al.update(three, 5.0)                                                       # back at the limit
+    assert al.update(three, 5.5)[0]                                            # grace (2 s): still going
+    active, _ = al.update(three, 6.5)
+    assert active == [] and al.log[0]["end"] == 4.0 and al.log[0]["most"] == 5
+
+
+def test_crowd_counts_only_who_the_zone_alerts_for():
+    from safecradle.live import ZoneAlerts
+    ppl = [seen(1, "Slide", 0.0), seen(2, "Slide", 0.0, role="unknown"), seen(3, "Slide", 0.0, role="adult"),
+           seen(4, "Slide", 0.0, known=False)]
+    al = ZoneAlerts(crowd_room(2), crowd_hold=0.0)
+    assert al.update(ppl, 0.0)[1] == []                                        # child + unsure = 2: not over
+    al = ZoneAlerts(crowd_room(2, who="anyone"), crowd_hold=0.0)
+    assert [a["count"] for a in al.update(ppl, 0.0)[1]] == [3]                 # the adult counts too; unplaced never
+
+
+def test_crowd_zone_beside_per_person_zones():
+    from safecradle.live import ZoneAlerts
+    from safecradle.rooms import clean_zones
+    al = ZoneAlerts(crowd_room(0), crowd_hold=0.0)
+    _, new = al.update([seen(1, "Slide", 0.0), seen(2, "Store", 0.0)], 0.0)
+    assert sorted((a["kind"], str(a["id"])) for a in new) == [("crowd", "None"), ("out_of_bounds", "2")]
+    both = clean_zones([dict(crowd_room(0)[1], max_people=0)])                       # out of bounds + a limit
+    _, new = ZoneAlerts(both, crowd_hold=0.0).update([seen(2, "Store", 0.0)], 0.0)
+    assert sorted(a["kind"] for a in new) == ["crowd", "out_of_bounds"]
+
+
 def test_setup_page_zone_kind_settings(tmp_path, monkeypatch):
     at = _setup_page(tmp_path, monkeypatch, [DOOR, MAT])
     at.selectbox(key="zones_kind_a").select("watch").run()
@@ -669,6 +720,14 @@ def test_setup_page_zone_kind_settings(tmp_path, monkeypatch):
     assert "kind" not in at.session_state["zones"][1]
     at.selectbox(key="zones_kind_a").select("normal").run()
     assert "kind" not in at.session_state["zones"][0]
+    assert at.number_input(key="zones_max_people_b").value is None                  # every zone: empty = no limit
+    at.number_input(key="zones_max_people_b").set_value(5).run()                    # a limit on a normal zone
+    assert not at.exception
+    assert at.session_state["zones"][1]["max_people"] == 5 and "kind" not in at.session_state["zones"][1]
+    at.selectbox(key="zones_alert_for_b").select("anyone").run()                    # Alert for shows with a limit
+    assert at.session_state["zones"][1]["alert_for"] == "anyone"
+    at.number_input(key="zones_max_people_b").set_value(None).run()                 # box cleared: no limit again
+    assert "max_people" not in at.session_state["zones"][1] and at.number_input(key="zones_max_people_b").value is None
 
 
 def test_editor_changes_keep_alert_settings(monkeypatch):
