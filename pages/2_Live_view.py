@@ -265,7 +265,8 @@ if sess is None:
         ss.live_msg = f"{e}. Check the camera is connected and the source is right."
         st.rerun()
     ss.live = {"cfg": cfg, "model": model, "src": src, "tracker": ZoneTracker(room["zones"], cfg, role_ref=room.get("role_ref")),
-               "alerts": ZoneAlerts(room["zones"], log=ss.alert_log, crowd_hold=cfg["crowd_hold"]),
+               "alerts": ZoneAlerts(room["zones"], log=ss.alert_log, crowd_hold=cfg["crowd_hold"],
+                                            climb_seconds=cfg["climb_seconds"]),
                "snapshot": load_snapshot(room_name), "zones": room["zones"], "frame": None,
                "room": room["name"], "source_label": ui.source_label(source), "wall0": None,
                "blur_mem": privacy.HeadMemory(cfg["blur_hold"]),

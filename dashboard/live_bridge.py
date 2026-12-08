@@ -2,8 +2,9 @@
 
 Live view calls feed.update(...) once per frame, right next to wrist.publish(active). This module works out
 which alerts started and which ended since the last frame and sends them to the dashboard on a background
-thread, so a slow or stopped dashboard never stalls the video. It sends zone names and timings only:
-no pictures, no people, no IDs.
+thread, so a slow or stopped dashboard never stalls the video. Cues carry zone names and timings only: no
+people, no IDs. Pictures go only to the Camera tab (see below). The dashboard's own Camera tab (dashboard/camera.py)
+uses a DashboardFeed(local=...) that makes the same calls in-process.
 
     from dashboard.live_bridge import feed
     ...
@@ -28,12 +29,15 @@ DASHBOARD = "http://127.0.0.1:8780"
 HEARTBEAT_S = 3.0
 FRAME_FPS = 8
 FRAME_WIDTH = 720
-SENT_KINDS = {"out_of_bounds", "watch", "crowd"}
+SENT_KINDS = {"out_of_bounds", "watch", "crowd", "climb"}
 
 
 class DashboardFeed:
-    def __init__(self, url=DASHBOARD):
+    def __init__(self, url=DASHBOARD, local=None):
+        """local(path, payload) -> reply: handle the calls in this process instead of over HTTP (the dashboard's
+        own Camera tab uses this; payload is bytes for a picture). url is then unused."""
         self.url = url
+        self.local = local
         self.open = {}            # alert key -> dashboard cue id (or None until the start call returns)
         self.q = queue.Queue(maxsize=500)
         self.last_beat = 0.0
@@ -67,7 +71,7 @@ class DashboardFeed:
                 self.open[key] = None
             busy = a.get("teacher_busy", teacher_busy)
             self._put(("start", key, {
-                "room": room, "zone": a["zone"], "tier": 1 if a["kind"] == "out_of_bounds" else 2,
+                "room": room, "zone": a["zone"], "tier": 1 if a["kind"] in ("out_of_bounds", "climb") else 2,
                 "teacher_busy": bool(busy), "busy_reason": reason if busy else None,
             }))
         with self._lock:
@@ -107,6 +111,8 @@ class DashboardFeed:
             time.sleep(max(0.0, gap - (time.monotonic() - t)))
 
     def _post_bytes(self, path, data):
+        if self.local:
+            return self.local(path, data)
         req = urllib.request.Request(self.url + path, data=data, headers={"Content-Type": "image/jpeg"}, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=1.0):
@@ -156,6 +162,8 @@ class DashboardFeed:
                 print(f"[meerkat] dashboard feed error: {e}")
 
     def _post(self, path, payload):
+        if self.local:
+            return self.local(path, payload)
         req = urllib.request.Request(self.url + path, data=json.dumps(payload).encode("utf-8"),
                                      headers={"Content-Type": "application/json"}, method="POST")
         try:

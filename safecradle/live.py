@@ -12,7 +12,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .rooms import distance_to_zone, zone_at
+from .rooms import distance_to_zone, point_in_zone, zone_at, zone_points
 
 ANKLES = [15, 16]
 SHOULDERS, HIPS, KNEES = [5, 6], [11, 12], [13, 14]
@@ -331,6 +331,9 @@ class ZoneTracker:
         self.zones = room_zones or []
         from .rooms import alert_settings
         self.task_zones = {z["name"] for z in self.zones if alert_settings(z)["kind"] == "task"}
+        # "No standing" furniture outlines (table tops): checked against the ankles actually seen, as the offline
+        # review does (analyze._on_surface), never against an estimated feet point.
+        self.furniture = [(z["name"], zone_points(z)) for z in self.zones if z.get("no_standing")]
         self.cfg = cfg
         self.state = {}
         self.archive = deque(maxlen=200)   # every person's good-frame samples, kept after they are forgotten
@@ -471,6 +474,7 @@ class ZoneTracker:
                 level = "medium"
             st["sure"] = level == "high"
             st["source"] = source
+            st["furniture"] = self._on_furniture(kp, w, h)
             hold = cfg["zone_hold"] if level == "high" else cfg["zone_hold_weak"]
             if pt is not None:
                 # Smooth: median of the last point_smooth seconds, never mixing two methods
@@ -527,8 +531,21 @@ class ZoneTracker:
             out.append({"id": p["id"], "role": role, "tagged": tagged, "busy": busy, "zone": st["zone"] if known else None,
                         "sure": st["sure"] and known, "known": known,
                         "since": st["since"], "seconds": t - st["since"], "box": p["box"], "kp": p["kp"],
-                        "point": st["point"], "source": st["source"]})
+                        "point": st["point"], "source": st["source"], "furniture": st.get("furniture")})
         return out
+
+    def _on_furniture(self, kp, w, h):
+        """Name of the "no standing" outline every seen ankle is inside (standing on the table), or None.
+        kp: clean_kp output, so only ankles seen clearly and below the hips count."""
+        if not self.furniture:
+            return None
+        seen = [(x / w, y / h) for x, y in kp[ANKLES] if not np.isnan(x)]
+        if not seen:
+            return None
+        for name, pts in self.furniture:
+            if all(point_in_zone(x, y, pts) for x, y in seen):
+                return name
+        return None
 
 
 def zone_summary(people, room_zones):
@@ -559,11 +576,17 @@ class ZoneAlerts:
     id and role None, and also
         {"count": people in it now, "most": the highest count, "limit": max_people, "alert_for"}
     Its start is when the count went over the limit; it ends once the count has been at or under it for end_grace.
+
+    Standing on furniture (kind "climb"): someone who counts (the outline's alert_for, children by default) whose
+    seen ankles have stayed inside a "no standing" outline for climb_seconds (ZoneTracker's "furniture"). Short
+    gaps (a missed ankle, up to climb_gap seconds) don't restart the clock. "zone" is the furniture's name.
     """
 
-    def __init__(self, room_zones, end_grace=2.0, log=None, crowd_hold=2.0):
+    def __init__(self, room_zones, end_grace=2.0, log=None, crowd_hold=2.0, climb_seconds=0.7, climb_gap=0.5):
         self.end_grace = end_grace
         self.crowd_hold = crowd_hold
+        self.climb_seconds, self.climb_gap = climb_seconds, climb_gap
+        self.on_since, self.on_last = {}, {}   # (person id, furniture) -> when they got on it / were last seen on it
         self.over_since = {}   # zone name -> when its count went over its people limit
         self.busy_seen = None  # when the teacher was last seen busy
         self.teacher_busy = False
@@ -575,6 +598,7 @@ class ZoneAlerts:
                 self.zones[z["name"]] = s
             if s["max_people"] is not None:
                 self.limits[z["name"]] = s
+        self.furniture = {z["name"]: alert_settings(z) for z in room_zones or [] if z.get("no_standing")}
         self.active = {}   # (person id, zone name) -> alert
         self.log = [] if log is None else log   # pass a list to keep one log across restarts
 
@@ -619,6 +643,28 @@ class ZoneAlerts:
             self.active[key]["role"] = p["role"]   # may become known (or be tagged) while it goes on
             self.active[key]["tagged"] = p.get("tagged", False)
             self.active[key]["seen"] = t
+        for p in people:                                       # standing on furniture
+            name = p.get("furniture")
+            s = self.furniture.get(name)
+            if s is None or not self._counts(p, s):
+                continue
+            key = ("climb", p["id"], name)
+            since = self.on_since.setdefault(key, t)
+            self.on_last[key] = t
+            if key not in self.active and t - since < self.climb_seconds:
+                continue                                      # not on it long enough yet
+            now.add(key)
+            if key not in self.active:
+                a = {"id": p["id"], "role": p["role"], "zone": name, "kind": "climb", "start": since, "end": None,
+                     "wall": wall - (t - since)}
+                self.active[key] = a
+                self.log.append(a)
+                new.append(a)
+            a = self.active[key]
+            a["role"], a["tagged"], a["seen"] = p["role"], p.get("tagged", False), t
+        for key in [k for k, last in self.on_last.items() if t - last > self.climb_gap]:
+            self.on_last.pop(key)                             # off the furniture: the clock starts again next time
+            self.on_since.pop(key, None)
         for zone, s in self.limits.items():
             n = sum(1 for p in people if p["zone"] == zone and p.get("known", True) and self._counts(p, s))
             key = ("crowd", zone)

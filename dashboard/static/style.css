@@ -364,3 +364,54 @@ body.demo-on .demo-only { display: inline-flex; }
   .fx-where, .fx-size, .fx-why { grid-column: 1; }
   .cam-grid { grid-template-columns: 1fr; }
 }
+
+/* ------------------------------------------------------------------ Camera: controls, panels, zone editor */
+.cam-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 20px; }
+.cam-bar label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.cam-bar label.grow { flex: 1 1 260px; }
+.cam-bar select, .cam-bar input, .ed-side input, .ed-side select, .cam-tagbar input {
+  padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--sheet); font-size: 15px; font-weight: 400; color: var(--ink); }
+.cam-bar select { min-width: 180px; }
+.cam-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.cam-opts { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 14px; font-size: 14px; }
+.switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.switch input { width: 16px; height: 16px; accent-color: var(--ink); }
+.cam-msg { min-height: 22px; margin-top: 10px; font-size: 14px; color: var(--ink-2); }
+.cam-msg.bad { color: var(--alarm); font-weight: 700; }
+#p-status { margin-top: 6px; }
+.cam-banner:not(:empty) { margin-top: 10px; }
+.fps { font-weight: 400; font-size: 13px; color: var(--ink-3); }
+.cam-warn { margin-top: 12px; padding: 10px 14px; border-radius: var(--r-md); background: #fff4e0; color: #7a4a00; font-size: 14px; }
+.cam-lower { display: grid; grid-template-columns: minmax(240px, 1fr) 2fr; gap: 24px; margin-top: 20px; align-items: start; }
+.cam-tagbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.cam-tagbar label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; }
+.cam-tagbar input { width: 80px; }
+.cam-tagbar.off button { opacity: .5; pointer-events: none; }
+.cam-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--rule); margin-bottom: 10px; }
+.cam-tabs [role=tab] { border: 0; background: none; padding: 8px 14px; font-weight: 700; color: var(--ink-2); cursor: pointer; border-bottom: 3px solid transparent; }
+.cam-tabs [role=tab][aria-selected=true] { color: var(--ink); border-bottom-color: var(--ink); }
+.cam-tabs .btn { margin-left: auto; }
+.btn.small { padding: 5px 10px; font-size: 13px; }
+.linkish { border: 0; background: none; padding: 0; color: var(--blue-ink); text-decoration: underline; cursor: pointer; font-size: inherit; }
+#c-editor { margin-top: 20px; }
+.ed-head h2 { font-size: 22px; }
+.ed-head .hint { color: var(--ink-2); font-size: 14px; margin: 4px 0 14px; }
+.ed-grid { display: grid; grid-template-columns: 3fr minmax(300px, 1.4fr); gap: 24px; align-items: start; }
+.ed-side { display: flex; flex-direction: column; gap: 12px; }
+.ez { padding: 10px 0; border-bottom: 1px solid var(--rule-2); }
+.ez-row { display: grid; grid-template-columns: 14px 1fr 130px 64px 32px; gap: 6px; align-items: center; }
+.ez-row input, .ez-row select { min-width: 0; padding: 6px 8px; font-size: 14px; }
+.ez-dot { width: 14px; height: 14px; border-radius: 3px; }
+.ez-del { border: 0; background: none; cursor: pointer; font-size: 16px; }
+.ez-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0 20px; font-size: 13px; color: var(--ink-2); align-items: center; }
+.ez-sub label { display: inline-flex; align-items: center; gap: 5px; }
+.ez-sub input[type=number] { width: 64px; padding: 4px 6px; font-size: 13px; }
+.ez-sub select { padding: 4px 6px; font-size: 13px; }
+.ed-side .hint { font-size: 13px; color: var(--ink-2); }
+.ed-bad { color: var(--alarm); font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+.ed-pic { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.ed-pic label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 180px; }
+.ed-actions { display: flex; gap: 8px; align-items: center; }
+@media (max-width: 960px) {
+  .cam-lower, .ed-grid { grid-template-columns: 1fr; }
+}

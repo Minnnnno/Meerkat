@@ -61,6 +61,7 @@
       if (view === "week") renderLiveLog(data);
       renderDemoActive(data);
       if (lastRev !== null && data.rev !== lastRev && !busyHere()) {
+        await loadConfig();                        // rooms saved on the Camera tab / Room setup show up everywhere
         if (view === "week") loadWeek();
         if (view === "day") loadDay();
       }
@@ -423,59 +424,376 @@
     return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
   }
 
-  /* ------------------------------------------------------------------ CAMERA */
-  let camTimer = null, camWasLive = null;
+  /* ------------------------------------------------------------------ CAMERA
+     Runs Live view inside the dashboard (dashboard/camera.py): pick a room and a source, Start, and the
+     camera, the model's output, the counts, zones, alerts and people show here. Edit zones / New room open the
+     same zone editor as the Streamlit app (served as /zone-editor.js). Panels are Live view's own HTML pieces;
+     each is rewritten only when it changes, so its animations play when something happens. */
+  let camTimer = null;
+  const cam = {
+    rooms: [], clips: [], running: null, editing: false, since: null, shown: {}, tab: "alerts", edit: null, mod: null,
+    room: localStorage.getItem("meerkat.camroom") || "", sources: JSON.parse(localStorage.getItem("meerkat.camsrc") || "{}"),
+    sound: localStorage.getItem("meerkat.sound") !== "0", options: {},
+  };
+  const OPTION_LABELS = [
+    ["show_zones", "Show zones", "Draw the room's zones on the video. Zones with an alert going on are always drawn."],
+    ["blur_faces", "Blur faces", "Pixelate each person's head on the video. Pictures kept for zones and room snapshots are always blurred."],
+    ["show_feet", "Show estimated feet", "A dot where each person is taken to be standing, with a letter for how it was worked out."],
+  ];
 
   function enterCamera() {
+    if (cam.edit) { api("/api/live/edit/cancel", {}).catch(() => {}); cam.edit = null; }   // redrawn mid-edit
     const el = $("#view-camera");
     el.innerHTML = `
       <h1 class="lede small-lede">What Meerkat sees</h1>
-      <div class="cam-grid">
-        <figure class="feed">
-          <figcaption>Camera</figcaption>
-          <div class="screen"><img id="img-camera" alt="Camera picture"><div class="off" id="off-camera">Camera off</div></div>
-        </figure>
-        <figure class="feed">
-          <figcaption>Model output</figcaption>
-          <div class="screen"><img id="img-model" alt="The model's view: people, roles and zones"><div class="off" id="off-model">Camera off</div></div>
-          <div class="readout" id="readout"></div>
-        </figure>
+      <div class="cam-bar">
+        <label>Room <select id="c-room"></select></label>
+        <label class="grow">Camera source
+          <input id="c-source" list="c-clips" autocomplete="off" placeholder="0 = webcam, rtsp://… or videos/clip.mp4">
+          <datalist id="c-clips"></datalist></label>
+        <div class="cam-btns">
+          <button type="button" class="btn primary" id="c-start">Start</button>
+          <button type="button" class="btn" id="c-stop">Stop</button>
+          <button type="button" class="btn" id="c-edit">Edit zones</button>
+          <button type="button" class="btn ghost" id="c-new">New room</button>
+        </div>
       </div>
-      <p class="sample-note" id="cam-hint"></p>`;
-    camWasLive = null;
-    pollVision();
+      <div class="cam-opts" id="c-opts"></div>
+      <p class="cam-msg" id="c-msg" role="status" aria-live="polite"></p>
+      <div id="c-live">
+        <div id="p-status"></div>
+        <div id="p-banner" class="cam-banner"></div>
+        <div class="cam-grid">
+          <figure class="feed">
+            <figcaption>Camera</figcaption>
+            <div class="screen"><img id="img-camera" alt="Camera picture" hidden><div class="off" id="off-camera">Camera off</div></div>
+          </figure>
+          <figure class="feed">
+            <figcaption>Model output <span class="fps" id="c-fps"></span></figcaption>
+            <div class="screen"><img id="img-model" alt="The model's view: people, roles and zones" hidden><div class="off" id="off-model">Camera off</div></div>
+          </figure>
+        </div>
+        <div id="c-warn" class="cam-warn" hidden></div>
+        <div class="cam-lower">
+          <div class="cam-side"><div id="p-tiles"></div><div id="p-zones"></div></div>
+          <div class="cam-detail">
+            <div class="cam-tagbar" id="c-tagbar">
+              <label>Person ID <input id="c-pid" type="number" min="0" step="1" value="1"></label>
+              <button type="button" class="btn" data-tag="adult">Tag as teacher</button>
+              <button type="button" class="btn ghost" data-tag="untag">Untag</button>
+              <button type="button" class="btn ghost" data-tag="clear">Clear tags</button>
+              <span class="hint" id="c-tags"></span>
+            </div>
+            <div class="cam-tabs" role="tablist">
+              <button type="button" role="tab" data-ctab="alerts">Alerts</button>
+              <button type="button" role="tab" data-ctab="people">People</button>
+              <button type="button" class="btn ghost small" id="c-clear">Clear alerts</button>
+            </div>
+            <div id="p-alerts"></div><div id="p-people" hidden></div>
+          </div>
+        </div>
+      </div>
+      <div id="c-editor" hidden></div>`;
+    cam.shown = {}; cam.running = null; cam.since = null; cam.lastMsg = undefined;
+    loadCamRooms();
+    bindCamera();
+    pollCamera();
     clearInterval(camTimer);
-    camTimer = setInterval(pollVision, 1000);
+    camTimer = setInterval(pollCamera, 500);
   }
 
   function leaveCamera() {
     clearInterval(camTimer); camTimer = null;
+    if (cam.edit) { api("/api/live/edit/cancel", {}).catch(() => {}); cam.edit = null; }   // left mid-edit: drop it
     ["#img-camera", "#img-model"].forEach((s) => { const i = $(s); if (i) i.removeAttribute("src"); });
+    cam.running = null;
   }
 
-  async function pollVision() {
-    let v;
-    try { v = await api("/api/vision"); } catch (e) { return; }
-    const live = !!v.live;
-    if (live !== camWasLive) {
-      camWasLive = live;
+  async function loadCamRooms(select) {
+    let r;
+    try { r = await api("/api/live/rooms"); } catch (e) { return; }
+    cam.rooms = r.rooms; cam.clips = r.clips;
+    if (select) cam.room = select;
+    if (!cam.rooms.some((x) => x.name === cam.room)) cam.room = cam.rooms.length ? cam.rooms[0].name : "";
+    const sel = $("#c-room"); if (!sel) return;
+    sel.innerHTML = cam.rooms.length ? cam.rooms.map((x) => `<option ${x.name === cam.room ? "selected" : ""}>${esc(x.name)}</option>`).join("")
+      : `<option value="">No rooms yet: press New room</option>`;
+    $("#c-clips").innerHTML = ["0", ...cam.clips].map((c) => `<option value="${esc(c)}">`).join("");
+    fillSource();
+    cam.shown = {};
+  }
+
+  function roomInfo() { return cam.rooms.find((x) => x.name === cam.room); }
+
+  function fillSource() {
+    const info = roomInfo();
+    $("#c-source").value = cam.sources[cam.room] ?? (info ? info.source : "") ?? "";
+  }
+
+  function rememberSource() {
+    const s = $("#c-source").value.trim();
+    if (/:\/\//.test(s)) return;               // camera addresses may hold a password: never kept
+    cam.sources[cam.room] = s; localStorage.setItem("meerkat.camsrc", JSON.stringify(cam.sources));
+  }
+
+  function camMsg(text, bad) { const m = $("#c-msg"); if (!m) return; m.textContent = text || ""; m.classList.toggle("bad", !!bad); }
+
+  async function camCall(path, body, okText) {
+    try { const r = await api(path, body || {}); if (okText) toast(okText); return r; }
+    catch (e) { camMsg(e.message, true); return null; }
+  }
+
+  function bindCamera() {
+    $("#c-room").addEventListener("change", (e) => { cam.room = e.target.value; localStorage.setItem("meerkat.camroom", cam.room); fillSource(); cam.shown = {}; pollCamera(); });
+    $("#c-source").addEventListener("change", rememberSource);
+    $("#c-start").addEventListener("click", async () => {
+      rememberSource(); camMsg("Loading the pose model and opening the camera…");
+      unlockAlerts();
+      if (await camCall("/api/live/start", { room: cam.room, source: $("#c-source").value })) pollCamera();
+    });
+    $("#c-stop").addEventListener("click", async () => { await camCall("/api/live/stop"); camMsg(""); pollCamera(); });
+    $("#c-edit").addEventListener("click", () => openEditor({ room: cam.room, source: $("#c-source").value }));
+    $("#c-new").addEventListener("click", () => {
+      const name = prompt("Name of the new room (e.g. Kindergarten 1):");
+      if (name && name.trim()) openEditor({ new_name: name.trim(), source: $("#c-source").value });
+    });
+    $("#c-clear").addEventListener("click", () => camCall("/api/live/clear_alerts").then(pollCamera));
+    $("#c-tagbar").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-tag]"); if (!b) return;
+      const t = b.dataset.tag;
+      await camCall("/api/live/tag", { id: Number($("#c-pid").value), role: t === "untag" ? null : t });
+      pollCamera();
+    });
+    document.querySelectorAll("[data-ctab]").forEach((b) => b.addEventListener("click", () => { cam.tab = b.dataset.ctab; showCamTab(); }));
+    renderOptions();
+    showCamTab();
+  }
+
+  function showCamTab() {
+    document.querySelectorAll("[data-ctab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.ctab === cam.tab)));
+    $("#p-alerts").hidden = cam.tab !== "alerts"; $("#p-people").hidden = cam.tab !== "people";
+  }
+
+  function renderOptions() {
+    const box = $("#c-opts"); if (!box) return;
+    box.innerHTML = OPTION_LABELS.map(([k, label, help]) =>
+      `<label class="switch" title="${esc(help)}"><input type="checkbox" data-opt="${k}" ${cam.options[k] ?? (k === "show_zones" || k === "blur_faces") ? "checked" : ""}> ${esc(label)}</label>`).join("")
+      + `<label class="switch" title="Beep and show a desktop notification when an alert starts."><input type="checkbox" id="c-sound" ${cam.sound ? "checked" : ""}> Sound &amp; notifications</label>`;
+    box.querySelectorAll("[data-opt]").forEach((i) => i.addEventListener("change", async () => {
+      const r = await camCall("/api/live/options", { [i.dataset.opt]: i.checked });
+      if (r) cam.options = r.options;
+    }));
+    $("#c-sound").addEventListener("change", (e) => { cam.sound = e.target.checked; localStorage.setItem("meerkat.sound", cam.sound ? "1" : "0"); if (cam.sound) unlockAlerts(); });
+  }
+
+  function putPanel(id, html) {
+    if (cam.shown[id] === html) return;
+    cam.shown[id] = html;
+    const el = $(`#p-${id}`); if (el) el.innerHTML = html || "";
+  }
+
+  async function pollCamera() {
+    if (view !== "camera" || cam.edit) return;
+    let s;
+    try { s = await api(`/api/live/state?room=${encodeURIComponent(cam.room)}&since=${cam.since ?? 0}`); } catch (e) { return; }
+    if (view !== "camera" || cam.edit || !$("#c-live")) return;
+    if (cam.since === null) { cam.since = s.notice_count; cam.session = s.session; }   // don't replay older alerts
+    else if (s.session !== cam.session) { cam.session = s.session; cam.since = 0; }    // new session: count from 0
+    else if (s.notices && s.notices.length) { s.notices.forEach(announce); cam.since = s.notice_count; }
+    if (s.message && s.message !== cam.lastMsg) camMsg(s.message, s.status === "error");   // once, when it changes
+    cam.lastMsg = s.message;
+    if (s.status === "running" && /Loading the pose model/.test($("#c-msg").textContent)) camMsg("");
+    if (s.options) { const opts = JSON.stringify(s.options); if (opts !== JSON.stringify(cam.options)) { cam.options = s.options; renderOptions(); } }
+    const running = !!s.running;
+    if (running && s.room && s.room !== cam.room) {          // started from another tab, or resumed after editing
+      cam.room = s.room; const sel = $("#c-room"); if (sel) sel.value = s.room;
+    }
+    if (running !== cam.running) {
+      cam.running = running;
       [["camera", "#img-camera", "#off-camera"], ["model", "#img-model", "#off-model"]].forEach(([n, img, off]) => {
         const i = $(img); if (!i) return;
-        if (live) i.src = `/stream/${n}.mjpg?t=${Date.now()}`; else i.removeAttribute("src");
-        i.hidden = !live; $(off).hidden = live;
+        if (running) i.src = `/stream/${n}.mjpg?t=${Date.now()}`; else i.removeAttribute("src");
+        i.hidden = !running; $(off).hidden = running;
+        $(off).textContent = running ? "" : "Camera off";
       });
-      $("#cam-hint").textContent = live ? "Nothing is saved. Only the newest picture is kept in memory."
-        : "Start Live view in the Meerkat app (streamlit run app.py) and press Start.";
+      $("#c-room").disabled = running; $("#c-source").disabled = running;
+      $("#c-start").disabled = running; $("#c-stop").disabled = !running;
+      $("#c-tagbar").classList.toggle("off", !running);
     }
-    const r = $("#readout"); if (!r) return;
-    if (!live) { r.innerHTML = ""; return; }
-    const chips = [
-      `<span class="rd">${plural(v.children || 0, "child", "children")}</span>`,
-      `<span class="rd">${plural(v.teachers || 0, "teacher")}</span>`,
-      v.teachers ? `<span class="rd ${v.teacher_busy ? "busy" : ""}">${v.teacher_busy ? `Busy${v.busy_reason ? `: ${esc(short(v.busy_reason))}` : ""}` : "Teacher free"}</span>` : "",
-      ...(v.alerts || []).map((a) => `<span class="rd alert">${esc(a.zone)}</span>`),
-    ];
-    r.innerHTML = chips.join("");
+    if (running) {                                          // "Starting…" while the model loads and the camera opens
+      const starting = s.status === "starting";
+      $("#off-model").hidden = !starting; $("#off-model").textContent = starting ? "Starting…" : "";
+    }
+    Object.entries(s.panels || {}).forEach(([k, v]) => putPanel(k, v));
+    $("#c-fps").textContent = running && s.fps ? `· ${s.fps} frames/s` : "";
+    const w = $("#c-warn"); w.hidden = !s.warn; w.textContent = s.warn ? `⚠ ${s.warn}` : "";
+    const tags = Object.entries(s.tags || {});
+    $("#c-tags").textContent = !running ? "Start the camera to tag people." : tags.length
+      ? "Tagged: " + tags.map(([i, r]) => `${r === "adult" ? "teacher" : r} ${i}`).join(", ") : "Nobody tagged yet. Type the number shown next to the teacher.";
+    if (s.editing && !cam.edit) camMsg("Zones are being edited in another tab or window.");
+  }
+
+  /* ----- alert sound and desktop notification (only once the browser allows it: after a click) */
+  let audioCtx = null;
+  function unlockAlerts() {
+    if (!cam.sound) return;
+    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) { /* no audio */ }
+    if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  }
+  function announce(n) {
+    toast(`${n.title.replace(/^Meerkat: /, "")}: ${n.body}`);
+    if (!cam.sound) return;
+    if (audioCtx) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 880; g.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.25, audioCtx.currentTime + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.35);
+      o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.4);
+    }
+    if ("Notification" in window && Notification.permission === "granted") {
+      try { new Notification(n.title, { body: n.body, tag: n.tag }); } catch (e) { /* some browsers need a service worker */ }
+    }
+  }
+
+  /* ----- zone editor */
+  async function openEditor(body) {
+    camMsg(body.new_name ? "Taking a picture for the new room…" : "Opening the zones…");
+    let ed;
+    try {
+      [ed, cam.mod] = await Promise.all([api("/api/live/edit/begin", body), cam.mod || import("/zone-editor.js")]);
+    } catch (e) { camMsg(e.message, true); return; }
+    camMsg("");
+    cam.edit = { ...ed, dirty: !!ed.new };
+    cam.running = null; cam.shown = {};
+    $("#c-live").hidden = true;
+    const box = $("#c-editor"); box.hidden = false;
+    box.innerHTML = `
+      <div class="ed-head">
+        <h2>${ed.new ? "New room" : "Edit zones"}: ${esc(ed.name)}</h2>
+        <p class="hint">${ed.resume ? "Paused on the camera's picture. Saving updates the room and its snapshot, then the camera carries on."
+          : "Draw on this picture. Saving updates the room and its snapshot (faces blurred)."}</p>
+      </div>
+      <div class="ed-grid">
+        <div id="ed-host"><div class="sc-root"></div></div>
+        <div class="ed-side">
+          <div id="ed-list"></div>
+          <div id="ed-warn"></div>
+          <div class="ed-pic">
+            <label>New picture from <input id="ed-src" list="c-clips" value="${esc($("#c-source").value)}" placeholder="0, rtsp://… or videos/clip.mp4"></label>
+            <button type="button" class="btn ghost small" id="ed-pic">Take new picture</button>
+          </div>
+          <div class="ed-actions">
+            <button type="button" class="btn primary" id="ed-save">${ed.resume ? "Save and resume" : "Save room"}</button>
+            <button type="button" class="btn" id="ed-cancel">Cancel</button>
+            <span class="hint" id="ed-dirty"></span>
+          </div>
+        </div>
+      </div>`;
+    $("#ed-save").addEventListener("click", saveEditor);
+    $("#ed-cancel").addEventListener("click", closeEditor);
+    $("#ed-pic").addEventListener("click", async () => {
+      const r = await camCall("/api/live/edit/picture", { source: $("#ed-src").value });
+      if (r) { cam.edit.image = r.image; cam.edit.dirty = true; renderEditor(); renderZoneList(); if (r.warn) camMsg(r.warn, true); }
+    });
+    $("#ed-list").addEventListener("change", onZoneField);
+    $("#ed-list").addEventListener("click", (e) => {
+      const d = e.target.closest("[data-del]"); if (d) applyZones(cam.edit.zones.filter((z) => z.id !== d.dataset.del));
+      if (e.target.closest("#ed-startover")) applyZones([]);
+    });
+    renderEditor(); renderZoneList();
+  }
+
+  function renderEditor() {
+    const host = $("#ed-host"); if (!host || !cam.edit) return;
+    cam.mod.default({
+      data: { image: cam.edit.image, zones: cam.edit.zones, doc: cam.edit.doc },
+      parentElement: host,
+      setStateValue: (k, v) => { if (k === "zones") onEditorZones(v); },
+    });
+  }
+
+  const SETTINGS = ["kind", "alert_for", "watch_seconds", "busy_seconds", "max_people"];
+  function onEditorZones(zs) {
+    // The editor only knows outlines, names and furniture: bring each zone's alert settings over by its id.
+    const old = Object.fromEntries(cam.edit.zones.map((z) => [z.id, z]));
+    applyZones(zs.map((z) => {
+      const o = old[z.id] || {};
+      return { ...Object.fromEntries(SETTINGS.filter((k) => o[k] !== undefined).map((k) => [k, o[k]])), ...z };
+    }), false);
+  }
+
+  async function applyZones(zones, redraw = true) {
+    let r;
+    try { r = await api("/api/live/edit/check", { zones }); } catch (e) { camMsg(e.message, true); return; }
+    if (!cam.edit) return;
+    Object.assign(cam.edit, { zones: r.zones, overlaps: r.overlaps, coverage: r.coverage, dupes: r.dupes, dirty: true });
+    renderZoneList();
+    if (redraw) renderEditor();
+  }
+
+  function onZoneField(e) {
+    const f = e.target.closest("[data-f]"); if (!f) return;
+    const z = cam.edit.zones.find((q) => q.id === f.dataset.z); if (!z) return;
+    const k = f.dataset.f;
+    let v = f.type === "checkbox" ? f.checked : f.value;
+    if (k === "max_people") v = v === "" ? null : Number(v);
+    if (k === "watch_seconds" || k === "busy_seconds") v = Number(v);
+    if (k === "name") v = v.trim() || z.name;
+    const next = cam.edit.zones.map((q) => {
+      if (q !== z) return q;
+      const n = { ...q, [k === "furniture" ? "no_standing" : k]: v };
+      if (k === "furniture" && !v) delete n.no_standing;
+      return n;
+    });
+    applyZones(next, k === "name" || k === "furniture");
+  }
+
+  function renderZoneList() {
+    const ed = cam.edit; if (!ed) return;
+    const opt = (map, cur) => Object.entries(map).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
+    const rows = ed.zones.map((z, i) => {
+      const kind = z.kind || "normal", alerting = kind === "out_of_bounds" || kind === "watch" || z.max_people != null;
+      return `<div class="ez">
+        <div class="ez-row">
+          <span class="ez-dot" style="background:${ed.colours[i % ed.colours.length]}"></span>
+          <input data-z="${esc(z.id)}" data-f="name" value="${esc(z.name)}" aria-label="Zone name">
+          <select data-z="${esc(z.id)}" data-f="kind" aria-label="Kind" title="Normal: only shows who is there. Out of bounds: alerts as soon as someone is in it. Watch: alerts when someone stays longer than a set time. Task area: a tagged teacher in it counts as busy.">${opt(ed.kinds, kind)}</select>
+          <input data-z="${esc(z.id)}" data-f="max_people" type="number" min="0" max="50" step="1" value="${z.max_people ?? ""}" placeholder="Max" aria-label="People limit" title="People limit: alert when more than this many people are in the zone for 2 seconds. Empty: no limit.">
+          <button type="button" class="ez-del" data-del="${esc(z.id)}" title="Delete this zone (Undo above the picture brings it back)" aria-label="Delete ${esc(z.name)}">🗑</button>
+        </div>
+        <label class="ez-sub"><input type="checkbox" data-z="${esc(z.id)}" data-f="furniture" ${z.no_standing ? "checked" : ""}> No standing (furniture)</label>
+        ${alerting ? `<div class="ez-sub">
+          <label>Alert for <select data-z="${esc(z.id)}" data-f="alert_for">${opt(ed.alert_for, z.alert_for || "children")}</select></label>
+          ${kind === "watch" ? `<label>Teacher free: after <input data-z="${esc(z.id)}" data-f="watch_seconds" type="number" min="0" max="600" step="1" value="${z.watch_seconds ?? 10}"> s</label>
+          <label>Teacher busy: after <input data-z="${esc(z.id)}" data-f="busy_seconds" type="number" min="0" max="600" step="1" value="${z.busy_seconds ?? 3}"> s</label>` : ""}
+        </div>` : ""}
+      </div>`;
+    }).join("");
+    $("#ed-list").innerHTML = (rows || `<p class="hint">No zones yet. Drag on the picture to draw one, then shape it to the floor.</p>`)
+      + (ed.zones.length ? `<p class="hint">Zones cover ${Math.round((ed.coverage || 0) * 100)}% of the picture. People standing anywhere else show as "outside named zones".
+        <button type="button" class="linkish" id="ed-startover">Start over</button></p>` : "");
+    const warn = [];
+    if (ed.dupes && ed.dupes.length) warn.push(`Two zones share a name: ${ed.dupes.map(esc).join(", ")}. Give each a different name so alerts are clear.`);
+    if (ed.overlaps && ed.overlaps.length) warn.push(`Zones can't overlap. Reshape these (shown in red) so they only touch: ${ed.overlaps.map(([a, b]) => `<b>${esc(a)}</b> and <b>${esc(b)}</b>`).join("; ")}.`);
+    $("#ed-warn").innerHTML = warn.map((w) => `<p class="ed-bad">${w}</p>`).join("");
+    $("#ed-dirty").textContent = ed.dirty ? "Unsaved changes" : "";
+  }
+
+  async function saveEditor() {
+    const r = await camCall("/api/live/edit/save", { zones: cam.edit.zones });
+    if (!r) return;
+    toast(r.message);
+    cam.edit = null;
+    cam.room = r.name; localStorage.setItem("meerkat.camroom", r.name);
+    enterCamera();
+  }
+
+  async function closeEditor() {
+    if (cam.edit && cam.edit.dirty && !confirm("Leave without saving the zones?")) return;
+    const r = await camCall("/api/live/edit/cancel");
+    cam.edit = null;
+    enterCamera();
+    if (r && r.message) camMsg(r.message, true);
   }
 
   /* ------------------------------------------------------------------ DAY */
@@ -596,15 +914,30 @@
   }
 
   /* ------------------------------------------------------------------ demo controls */
+  function fillDemoZones() {
+    const r = config.rooms.find((x) => x.id === $("#d-room").value);
+    $("#d-zone").innerHTML = (r ? r.zones : []).map((z) => `<option value="${z.id}">${esc(z.name)}</option>`).join("");
+  }
+
+  function fillDemoRooms(pick) {
+    const room = $("#d-room"), keep = pick || room.value;
+    room.innerHTML = config.rooms.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("");
+    if (config.rooms.some((r) => r.id === keep)) room.value = keep;
+    fillDemoZones();
+  }
+
+  async function loadConfig() {
+    try { config = await api("/api/config"); } catch (e) { return; }
+    if ($("#d-room") && document.activeElement !== $("#d-room")) fillDemoRooms();
+  }
+
   function setupDemo() {
     const toggle = $("#demo-toggle"), panel = $("#demo");
     const open = (on) => { panel.hidden = !on; toggle.setAttribute("aria-expanded", String(on)); document.body.classList.toggle("demo-on", on); };
     toggle.addEventListener("click", () => open(panel.hidden));
-    const room = $("#d-room"), zone = $("#d-zone");
-    room.innerHTML = config.rooms.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("");
-    room.value = "k1";
-    const fillZones = () => { const r = config.rooms.find((x) => x.id === room.value); zone.innerHTML = r.zones.map((z) => `<option value="${z.id}">${esc(z.name)}</option>`).join(""); };
-    room.addEventListener("change", fillZones); fillZones();
+    const room = $("#d-room");
+    fillDemoRooms("k1");
+    room.addEventListener("change", fillDemoZones);
     $("#d-start").addEventListener("click", async () => {
       await api("/api/cues/start", { room: room.value, zone: zone.value, busy_reason: $("#d-reason").value, tier: 1 });
       pollNow();

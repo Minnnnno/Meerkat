@@ -125,9 +125,15 @@ def who(p):
     return f"{role_label(p)} {p['id']}"
 
 
+CLIMB_LABEL = "Standing on furniture"
+
+
 def kind_note(a):
-    """'out of bounds' / 'watch' / 'limit 3' (too many people): the kind of an alert, in brackets after the zone."""
-    return f"limit {a['limit']}" if a["kind"] == "crowd" else ZONE_KINDS[a["kind"]].lower()
+    """'out of bounds' / 'watch' / 'limit 3' (too many people) / 'standing on furniture': the kind of an alert,
+    in brackets after the zone."""
+    if a["kind"] == "crowd":
+        return f"limit {a['limit']}"
+    return CLIMB_LABEL.lower() if a["kind"] == "climb" else ZONE_KINDS[a["kind"]].lower()
 
 
 def cue_note(a):
@@ -170,7 +176,7 @@ def banner_html(active):
     if not active:
         return ""
     rows = "".join(
-        f'<div class="sc-row">🚨 <span><b>{escape(who(a))}</b> in <b>{escape(a["zone"])}</b> '
+        f'<div class="sc-row">🚨 <span><b>{escape(who(a))}</b> {"on" if a["kind"] == "climb" else "in"} <b>{escape(a["zone"])}</b> '
         f'({kind_note(a)}{", " + cue_note(a) if cue_note(a) else ""})</span><span class="sc-time">since {clock(a["wall"])}</span></div>'
         for a in sorted(active, key=lambda a: a["start"]))
     return _ui(f'<div class="sc-banner">{rows}</div>')
@@ -228,6 +234,8 @@ def notify_message(a):
     if a["kind"] == "crowd":
         return ("Meerkat: Too many people", f"{who(a)} in {a['zone']} (limit {a['limit']})",
                 f"crowd|{a['zone']}|{a['start']}")
+    if a["kind"] == "climb":
+        return f"Meerkat: {CLIMB_LABEL}", f"{who(a)} on {a['zone']}", f"climb|{a['id']}|{a['zone']}|{a['start']}"
     return f"Meerkat: {ZONE_KINDS[a['kind']]}", f"{who(a)} in {a['zone']}", f"{a['id']}|{a['zone']}|{a['start']}"
 
 
@@ -277,7 +285,7 @@ def alerts_html(log, now_wall=None, limit=50):
     """Alert history, newest first. Ongoing alerts show 'ongoing since', ended ones how long they lasted."""
     if not log:
         return _ui('<div class="sc-none">No alerts yet. Alerts appear here when someone enters an '
-                   'Out of bounds or Watch zone, or a zone has more people than its limit (set on Room setup or with Edit zones).</div>')
+                   'Out of bounds or Watch zone, stands on furniture marked No standing, or a zone has more people than its limit (set on Room setup or with Edit zones).</div>')
     now_wall = time.time() if now_wall is None else now_wall
     ongoing = sum(a["end"] is None for a in log)
     summary = f'{len(log)} alert{"s" if len(log) != 1 else ""}' + (f" · <b>{ongoing} ongoing</b>" if ongoing else "")

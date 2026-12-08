@@ -1,9 +1,13 @@
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# The dashboard's store opens its database on import: tests use a throwaway one, never dashboard/data/meerkat.db.
+os.environ.setdefault("MEERKAT_DB", str(Path(tempfile.mkdtemp(prefix="meerkat-test-")) / "meerkat.db"))
 
 
 @pytest.fixture(autouse=True)

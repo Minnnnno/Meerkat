@@ -128,6 +128,5 @@
       ]
     }
   ],
-  "live_room": "k1",
-  "_live_room_note": "Room that the camera's alerts go to when its room name doesn't match one below."
+  "_rooms_note": "Sample-history rooms only. Rooms saved in Room setup or the Camera tab (rooms/*.json) are added on top; one named like a sample room (e.g. K1) is merged into it."
 }
