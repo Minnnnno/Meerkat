@@ -31,6 +31,7 @@ from safecradle.render import draw_live  # noqa: E402
 from safecradle.rooms import (find_overlaps, grab_frame, list_rooms, load_room, load_snapshot,  # noqa: E402
                               save_role_ref, save_room, shape_mismatch)
 from safecradle.zone_editor import zone_panel  # noqa: E402
+from dashboard.live_bridge import feed as dashboard_feed  # noqa: E402  (sends alerts to the Meerkat dashboard)
 
 VIDEOS = Path("videos")
 BURST_SECONDS = 60.0  # each refresh of the video plays frames for this long, then the next one starts
@@ -74,6 +75,7 @@ def stop_session():
     sess = ss.pop("live", None)
     if sess:
         wrist.publish([])
+        dashboard_feed.stop()
         sess["src"].close()
         # Remember the adult size learnt for the room, so the next session can tell adults from children
         # sooner (and a lone child is not called an adult). Not from a feed that does not match the room.
@@ -334,6 +336,7 @@ def live_frame():
         people = sess["tracker"].update(detect_people(sess["model"], frame, cfg), t, w, h)
         active, new = sess["alerts"].update(people, t)   # (new: what a phone / watch notifier would send)
         wrist.publish(active)
+        dashboard_feed.update(active, sess["alerts"].teacher_busy, sess["room"], people)
         if new and ss.get("alert_notify", True):
             notify_slot.html(ui.notify_html(new), unsafe_allow_javascript=True)
         clean = privacy.blur_faces(frame.copy(), people, cfg, memory=sess["blur_mem"], t=t)
@@ -347,8 +350,9 @@ def live_frame():
 
         alerting = {a["zone"] for a in active}
         drawn = zones if show_zones else [z for z in zones if z["name"] in alerting]   # alert zones always show
-        frame_slot.image(draw_live(picture, people, drawn, cfg, show_feet=show_feet, alerting=alerting),
-                         channels="BGR", width="stretch")
+        drawn_img = draw_live(picture, people, drawn, cfg, show_feet=show_feet, alerting=alerting)
+        frame_slot.image(drawn_img, channels="BGR", width="stretch")
+        dashboard_feed.frames(picture, drawn_img)
         if sess["warn"]:
             put(warn_slot, "warn", ui._ui(f'<div class="sc-none">⚠ {sess["warn"]}</div>'))
         if new or len(active) != len(shown.get("active", ())) or now - last_panel >= PANEL_EVERY:

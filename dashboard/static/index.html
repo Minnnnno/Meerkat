@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meerkat</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-inner">
+      <div class="brand">
+        <span class="wordmark">Meerkat</span>
+        <span class="centre" id="centre">Sample preschool</span>
+      </div>
+      <nav class="tabs" aria-label="Screens">
+        <a href="#week" data-tab="week">This week</a>
+        <a href="#camera" data-tab="camera">Camera</a>
+        <a href="#day" data-tab="day">End of day</a>
+      </nav>
+      <div class="meta">
+        <span class="sample-tag" title="Past weeks are generated sample data. Cues from the camera are added on top, live.">Sample history</span>
+        <span class="cam" id="cam" title="Whether Live view is sending to this dashboard">Camera off</span>
+        <span class="clock" id="clock"></span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <section id="view-now" class="view" hidden></section>
+    <section id="view-week" class="view" hidden></section>
+    <section id="view-camera" class="view" hidden></section>
+    <section id="view-day" class="view" hidden></section>
+  </main>
+
+  <footer class="wrap foot">
+    Room-level information only. Meerkat never records who a teacher is or scores anyone.
+  </footer>
+
+  <button class="demo-toggle" id="demo-toggle" type="button" aria-expanded="false" aria-controls="demo">Demo</button>
+  <aside class="demo" id="demo" hidden aria-label="Demo controls">
+    <h2>Demo controls</h2>
+    <p class="hint">Stand in for the camera when it isn't connected.</p>
+    <label>Room <select id="d-room"></select></label>
+    <label>Zone <select id="d-zone"></select></label>
+    <label>Adults are busy because
+      <select id="d-reason">
+        <option>at the changing table</option>
+        <option>setting out cots</option>
+        <option>talking with a parent</option>
+        <option>comforting a child</option>
+      </select>
+    </label>
+    <button type="button" class="btn primary" id="d-start">Start a cue</button>
+    <div id="d-active"></div>
+    <hr>
+    <button type="button" class="btn ghost" id="d-reset">Reset sample data</button>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
