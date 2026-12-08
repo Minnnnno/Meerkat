@@ -136,3 +136,51 @@ def test_distance_to_zone():
     assert abs(distance_to_zone(0.5, 0.3, sq) - 0.1) < 1e-9  # beside an edge
     assert abs(distance_to_zone(0.5, 0.5, sq) - 0.1 * 2 ** 0.5) < 1e-9   # off a corner
     assert abs(distance_to_zone(0.3, 0.45, {"name": "Old", "rect": [0.2, 0.2, 0.4, 0.4]}) - 0.05) < 1e-9
+
+
+# ---------------------------------------------------------------- alert zones
+def test_alert_settings_kept_through_clean_and_save(tmp_path):
+    from safecradle.rooms import alert_settings, load_room, save_room
+    pts = [[0, 0], [0.5, 0], [0.5, 0.5], [0, 0.5]]
+    door = {"id": "d", "name": "Door", "points": pts, "kind": "watch", "alert_for": "anyone", "watch_seconds": 5}
+    mat = {"id": "m", "name": "Mat", "points": pts, "kind": "normal", "alert_for": "anyone"}
+    junk = {"id": "j", "name": "Junk", "points": pts, "kind": "lava", "watch_seconds": "soon"}
+    slide = {"id": "s", "name": "Slide", "points": pts, "max_people": "2"}            # a limit on a normal zone
+    out = clean_zones([door, mat, junk, slide])
+    assert out[0] == {**door, "watch_seconds": 5.0}                                     # no limit: no max_people
+    assert out[1] == {"id": "m", "name": "Mat", "points": pts}           # normal zones carry no settings
+    assert out[2] == {"id": "j", "name": "Junk", "points": pts}          # unknown kind: normal
+    assert out[3] == {"id": "s", "name": "Slide", "points": pts, "max_people": 2, "alert_for": "children"}
+    assert alert_settings({"name": "old"}) == {"kind": "normal", "alert_for": "children", "watch_seconds": 10.0,
+                                               "max_people": None}
+    assert alert_settings({"max_people": "lots"})["max_people"] is None                # junk: no limit
+    assert alert_settings({"max_people": -2})["max_people"] == 0
+    save_room("R", [door], root=tmp_path)
+    assert load_room("R", root=tmp_path)["zones"][0]["kind"] == "watch"
+
+
+def test_role_ref_saved_kept_by_zone_edits_and_forgotten(tmp_path):
+    from safecradle.rooms import ROLE_REF_KEEP, load_room, save_role_ref, save_room
+    zones = [{"name": "Mat", "rect": [0, 0, 0.5, 0.5]}]
+    assert not save_role_ref("Nowhere", {"horizon": None, "adult_sizes": [0.8]}, root=tmp_path)
+    save_room("Room 1", zones, root=tmp_path)
+    assert "role_ref" not in load_room("Room 1", root=tmp_path)
+    assert save_role_ref("Room 1", {"horizon": 0.1, "adult_sizes": [0.5 + i / 100 for i in range(30)]}, root=tmp_path)
+    ref = load_room("Room 1", root=tmp_path)["role_ref"]
+    assert ref["horizon"] == 0.1 and len(ref["adult_sizes"]) == ROLE_REF_KEEP and ref["adult_sizes"][-1] == 0.79
+    save_room("Room 1", zones + [{"name": "Door", "rect": [0.6, 0, 1, 0.5]}], root=tmp_path)   # zones edited
+    assert load_room("Room 1", root=tmp_path)["role_ref"] == ref
+    save_role_ref("Room 1", None, root=tmp_path)
+    assert "role_ref" not in load_room("Room 1", root=tmp_path)
+
+
+def test_role_ref_dropped_when_the_camera_changes(tmp_path):
+    import numpy as np
+    from safecradle.rooms import load_room, save_role_ref, save_room
+    zones = [{"name": "Mat", "rect": [0, 0, 0.5, 0.5]}]
+    save_room("Room 1", zones, np.zeros((72, 128, 3), np.uint8), root=tmp_path)
+    save_role_ref("Room 1", {"horizon": None, "adult_sizes": [0.8]}, root=tmp_path)
+    save_room("Room 1", zones, np.zeros((144, 256, 3), np.uint8), root=tmp_path)     # same shape, bigger
+    assert "role_ref" in load_room("Room 1", root=tmp_path)
+    save_room("Room 1", zones, np.zeros((120, 120, 3), np.uint8), root=tmp_path)     # another camera
+    assert "role_ref" not in load_room("Room 1", root=tmp_path)

@@ -1,0 +1,20 @@
+# SafeCradle tracker settings (config.py "tracker"). Ultralytics' botsort.yaml with two changes, so a person who is
+# missed for a moment or steps out of the picture and back keeps the same ID more often:
+#   track_buffer 30 -> 90: a lost track is kept for 90 frames (several seconds at live frame rates)
+#   with_reid False -> True: re-identify people by appearance; model "auto" reuses the pose model's own features
+#                            (no extra download, little extra cost). Set False if the frame rate drops too much.
+
+tracker_type: botsort
+track_high_thresh: 0.25
+track_low_thresh: 0.1
+new_track_thresh: 0.25
+track_buffer: 90
+match_thresh: 0.8
+fuse_score: True
+
+gmc_method: sparseOptFlow
+
+proximity_thresh: 0.5
+appearance_thresh: 0.8
+with_reid: True
+model: auto

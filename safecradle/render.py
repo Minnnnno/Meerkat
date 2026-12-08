@@ -3,7 +3,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .rooms import zone_points
+from .privacy import HeadMemory, blur_faces
+from .rooms import ZONE_KINDS, alert_settings, zone_points
 
 EDGES = [(5, 7), (7, 9), (6, 8), (8, 10), (5, 6), (5, 11), (6, 12), (11, 12),
          (11, 13), (13, 15), (12, 14), (14, 16), (0, 5), (0, 6)]
@@ -39,23 +40,39 @@ def _zone_col(z):
     return FURNITURE_COL if z.get("no_standing") else ZONE_COL
 
 
-def draw_room_zones(img, zones, W, H, top=0, active=()):
-    """Teacher's named zones: thin cyan outline + name. Zones named in `active` get a light fill."""
+def draw_room_zones(img, zones, W, H, top=0, active=(), alerting=()):
+    """Teacher's named zones: thin outline + name, cyan for normal zones and red for alert zones (out of
+    bounds / watch, named with their kind). Zones named in `active` get a light fill; in `alerting`, a red
+    fill and a thick outline."""
     polys = [(z, np.array([[x * W, y * H] for x, y in zone_points(z)], np.int32)) for z in zones]
-    if active:
+    filled = [(z, pts) for z, pts in polys if z["name"] in active or z["name"] in alerting]
+    if filled:
         tint = img.copy()
-        for z, pts in polys:
-            if z["name"] in active:
-                cv2.fillPoly(tint, [pts], _zone_col(z), cv2.LINE_AA)
+        for z, pts in filled:
+            cv2.fillPoly(tint, [pts], RED if z["name"] in alerting else ZONE_COL, cv2.LINE_AA)
         cv2.addWeighted(tint, 0.18, img, 0.82, 0, dst=img)
+        for z, pts in filled:               # alerting zones: a second, stronger red tint
+            if z["name"] in alerting:
+                tint = img.copy()
+                cv2.fillPoly(tint, [pts], RED, cv2.LINE_AA)
+                cv2.addWeighted(tint, 0.22, img, 0.78, 0, dst=img)
     for z, pts in polys:
-        cv2.polylines(img, [pts], True, _zone_col(z), 2 if z["name"] in active else 1, cv2.LINE_AA)
+        kind = alert_settings(z)["kind"]
+        furniture = z.get("no_standing")
+        col = RED if kind != "normal" else (FURNITURE_COL if furniture else ZONE_COL)
+        width = 4 if z["name"] in alerting else 2 if z["name"] in active else 1
+        cv2.polylines(img, [pts], True, col, width, cv2.LINE_AA)
+        notes = (["no standing"] if furniture else []) + ([] if kind == "normal" else [ZONE_KINDS[kind].lower()])
+        if alert_settings(z)["max_people"] is not None:
+            notes.append(f"max {alert_settings(z)['max_people']}")
+        label = z["name"] + (f" ({', '.join(notes)})" if notes else "")
         x, y = min(pts.tolist(), key=lambda p: (p[1], p[0]))   # label on the top-most corner
-        (tw, th), _ = cv2.getTextSize(z["name"], cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
+        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
         x = min(max(x, 0), max(W - tw - 6, 0))
         ty = max(y, top + th + 4)   # clear of any bar along the top
-        cv2.rectangle(img, (x, ty - th - 4), (x + tw + 6, ty + 2), (40, 40, 40), -1)
-        cv2.putText(img, z["name"], (x + 3, ty - 1), cv2.FONT_HERSHEY_SIMPLEX, 0.45, _zone_col(z), 1, cv2.LINE_AA)
+        cv2.rectangle(img, (x, ty - th - 4), (x + tw + 6, ty + 2), RED if z["name"] in alerting else (40, 40, 40), -1)
+        cv2.putText(img, label, (x + 3, ty - 1), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
+                    (255, 255, 255) if z["name"] in alerting else col, 1, cv2.LINE_AA)
 
 
 def draw_person(img, p, col, label, scale, kp_conf, min_y=14):
@@ -75,21 +92,28 @@ def draw_person(img, p, col, label, scale, kp_conf, min_y=14):
 FEET_TAG = {"ankles": "A", "carried": "M", "knees": "K", "hips": "H", "shoulders": "S", "box": "B", "line": "L"}
 
 
-def draw_live(frame, people, room_zones, cfg, show_feet=False):
-    """One live frame: zones (occupied ones lightly filled), each person with role and zone.
+def role_tag(p):
+    """Label on the live video: TEACHER (tagged adult), ADULT, CHILD or UNSURE."""
+    if p.get("tagged") and p["role"] == "adult":
+        return "TEACHER"
+    return "UNSURE" if p["role"] == "unknown" else p["role"].upper()
+
+
+def draw_live(frame, people, room_zones, cfg, show_feet=False, alerting=()):
+    """One live frame: zones (occupied ones lightly filled, alerting ones red), each person with role and zone.
     show_feet: also mark where each person is taken to stand, tagged with how (FEET_TAG)."""
     h, w = frame.shape[:2]
     scale = min(1.0, cfg["render_width"] / max(w, 1))
     W, H = int(w * scale), int(h * scale)
     img = cv2.resize(frame, (W, H)) if scale != 1.0 else frame.copy()
-    draw_room_zones(img, room_zones, W, H, active={p["zone"] for p in people if p["zone"]})
+    draw_room_zones(img, room_zones, W, H, active={p["zone"] for p in people if p["zone"]}, alerting=alerting)
     for p in people:
         if not p.get("known", True):
             where = "zone unclear"                     # legs hidden since first seen, no estimate possible
         else:
             where = (p["zone"] or "outside zones") + ("" if p.get("sure", True) else "?")   # ? = estimated
         draw_person(img, p, COL.get(p["role"], COL["ignored"]),
-                    f"{('person' if p['role'] == 'unknown' else p['role']).upper()} {p['id']} - {where}", scale, cfg["kp_conf"])
+                    f"{role_tag(p)} {p['id']} - {where}", scale, cfg["kp_conf"])
         if show_feet and p.get("point"):
             x, y = int(p["point"][0] * W), int(p["point"][1] * H)
             col = (0, 220, 0) if p.get("sure") else (0, 200, 255)
@@ -124,6 +148,8 @@ def render(video_path, raw, result, cfg, out_dir, progress=None):
         for k in np.where((t >= e["start"] - 0.5) & (t <= e["end"] + 0.5))[0]:
             flagged[k] |= {e["actor"], e["target"]}
 
+    heads = HeadMemory(cfg.get("blur_hold", 1.0)) if cfg.get("blur_faces", 1) else None
+
     cap = cv2.VideoCapture(str(video_path))
     idx, last = 0, max(by_frame) if by_frame else 0
     while idx <= last:
@@ -133,6 +159,8 @@ def render(video_path, raw, result, cfg, out_dir, progress=None):
         if idx in by_frame:
             k, f = by_frame[idx]
             img = cv2.resize(frame, (W, H)) if scale != 1.0 else frame.copy()
+            if heads is not None:                     # before any drawing, so labels stay sharp
+                blur_faces(img, f["people"], cfg, scale=scale, memory=heads, t=f["t"])
             for z in result.get("zones", []):
                 cv2.rectangle(img, (int(z[0] * W), int(z[1] * H)), (int(z[2] * W), int(z[3] * H)), (0, 215, 255), 2)
             draw_room_zones(img, result.get("room_zones", []), W, H, top=44)

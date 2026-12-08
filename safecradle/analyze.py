@@ -7,7 +7,8 @@ Nothing here declares abuse: it only flags moments for a human to review.
 import math
 import numpy as np
 
-from .live import ANKLES, HIPS, body_zone, clean_kp, estimate_feet, kp_mid, torso_len
+from .live import (ANKLES, HIPS, body_zone, clean_kp, clear_of_edge, estimate_feet, fit_horizon, kp_mid,
+                   person_size, torso_len)
 from .rooms import point_in_zone, rect_points, zone_at, zone_points
 
 L_SH, R_SH, L_WR, R_WR = 5, 6, 9, 10
@@ -79,6 +80,7 @@ def build_tracks(raw, cfg):
         tr["center"] = np.where(np.isnan(mid), bc, mid)
         dt = np.median(np.diff(t)) if K > 1 else 0.033
         tr["seconds"] = float(tr["present"].sum() * dt)
+        tr["good"] = _good_samples(tr, raw["video"]["width"], raw["video"]["height"])
     return t, tracks
 
 
@@ -88,25 +90,43 @@ def colour_distance(a, b):
     return float(np.sqrt((0.5 * d[0]) ** 2 + d[1] ** 2 + d[2] ** 2))
 
 
+def _good_samples(tr, W, H):
+    """(feet y, box height) in frame fractions from frames where the whole body is in view, as in Live view:
+    ankles seen in at least 3 of the 5 frames around it, and the box clear of the picture edge."""
+    seen = ~np.isnan(tr["kp"][:, ANKLES, 0]).all(axis=1)
+    steady = seen & (np.convolve(seen.astype(int), np.ones(5, int), "same") >= 3)
+    good = []
+    for k in np.where(steady)[0]:
+        box = tr["box"][k]
+        if clear_of_edge(box, W, H):
+            good.append((float(kp_mid(tr["kp"][k], ANKLES)[1] / H), float((box[3] - box[1]) / H)))
+    return good
+
+
 def assign_roles(tracks, cfg, overrides=None, staff=None):
+    """Adult / child per track, and the horizon. A staff uniform colour, if set, decides. Otherwise tracks seen
+    whole often enough are compared by size corrected for distance (live.person_size, with a horizon learnt from
+    the whole clip); others by plain median box height."""
     overrides = overrides or {}
     valid = {k: v for k, v in tracks.items() if v["seconds"] >= cfg["min_track_seconds"]}
-    ref = max((v["height"] for v in valid.values()), default=1.0)
+    horizon = fit_horizon([v["good"] for v in valid.values()], cfg["role_min_frames"])
+    sizes = {k: person_size(v["good"], horizon, cfg["role_min_frames"]) for k, v in valid.items()}
+    ref_size = max((s for s in sizes.values() if s is not None), default=None)
+    ref_height = max((v["height"] for v in valid.values()), default=1.0)
     roles = {}
     for tid, tr in tracks.items():
-        if tid not in valid:
-            role = "ignored"
-        elif staff and tr.get("col"):                      # staff uniform set: colour decides
+        basis = "size" if sizes.get(tid) is not None else "height"
+        ratio = sizes[tid] / ref_size if basis == "size" else tr["height"] / ref_height
+        role = "ignored" if tid not in valid else ("child" if ratio < cfg["child_ratio"] else "adult")
+        if staff and tr.get("col") and tid in valid:       # staff uniform set: colour decides
             near = min(colour_distance(tr["col"], s) for s in staff)
-            role = "adult" if near <= cfg["staff_colour_tol"] else "child"
-        else:                                              # otherwise (or shirt hidden): height
-            role = "child" if tr["height"] < cfg["child_ratio"] * ref else "adult"
+            role, basis = ("adult" if near <= cfg["staff_colour_tol"] else "child"), "colour"
         auto = role
         if str(tid) in overrides or tid in overrides:
             role = overrides.get(str(tid), overrides.get(tid))
-        roles[tid] = {"role": role, "auto": auto, "height_ratio": round(tr["height"] / ref, 2),
+        roles[tid] = {"role": role, "auto": auto, "height_ratio": round(ratio, 2), "basis": basis,
                       "seconds": round(tr["seconds"], 1), "overridden": role != auto}
-    return roles
+    return roles, horizon
 
 
 # ---------------------------------------------------------------- furniture
@@ -187,7 +207,7 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
     """
     t, tracks = build_tracks(raw, cfg)
     K = len(t)
-    roles = assign_roles(tracks, cfg, overrides, staff)
+    roles, horizon = assign_roles(tracks, cfg, overrides, staff)
     adults = [i for i, r in roles.items() if r["role"] == "adult"]
     children = [i for i, r in roles.items() if r["role"] == "child"]
 
@@ -346,7 +366,7 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
     return {
         "t": t.tolist(), "risk": risk.round(1).tolist(), "type": rtype,
         "pair": [list(p) if p else None for p in rpair], "zone": zone, "zone_sure": zone_sure,
-        "roles": {str(k): v for k, v in roles.items()},
+        "roles": {str(k): v for k, v in roles.items()}, "horizon": horizon,
         "wrist_speed": {str(k): [None if (v is None or np.isnan(v)) else round(v, 2) for v in vals]
                         for k, vals in wrist_speed.items()},
         "events": events, "notes": notes,

@@ -32,12 +32,15 @@ streamlit run app.py
 Your browser opens. Upload a video (or drop files in `videos/` and pick one) and press **Analyse video**.
 
 You get:
+- **Summary bar and tiles**: the clip, room, seconds analysed, and tiles for flagged events, highest risk (green / amber / red, as on the video's risk bar), adults and children
 - **Annotated video**: blue = adult, orange = child, red = the pair being flagged, risk bar on top
-- **Flagged for review**: snapshot, time, type, risk, "Jump to clip", Looks fine / Concerning
+- **Flagged for review**: a card per event with its snapshot, a coloured type tag (strike, push, yank, shake, climbing), time, who (role tags), where, a risk meter, "Jump to clip", and Looks fine / Concerning
 - **Risk timeline** with the alert threshold
-- **Tuning chart**: adult wrist speed vs the strike threshold
-- **People and roles**: fix wrong adult/child labels, then press *Re-run detection*
-- **Check accuracy**: type the real incident times (e.g. `12-14, 31-33`) to see caught / missed / false alarms
+- Tabs below it:
+  - **Tuning**: adult wrist speed vs the strike threshold
+  - **People and roles**: fix wrong adult/child labels, press *Apply roles*, then *Re-run detection*
+  - **Accuracy**: type the real incident times (e.g. `12-14, 31-33`) to see caught / missed / false alarms
+  - **Downloads**: annotated video, events CSV, full results JSON
 
 Pose tracking is cached, so changing detection sliders and re-running is quick.
 
@@ -49,9 +52,10 @@ Open **Room setup** in the sidebar:
    - Zones can touch but not overlap, so every spot on the floor belongs to at most one zone. Corners snap onto a nearby zone's corner or edge (and onto the picture edge), so neighbours share one exact boundary. To draw a neighbour, start the drag on the other zone's edge. A drag that would cover another zone springs back, overlapping zones show in red, and the room can't be saved until they are fixed.
    - Rooms saved before outlines were added open as 4-corner boxes, ready to reshape.
    - **Undo / redo:** Ctrl+Z / Ctrl+Y or the buttons above the picture. This also covers renames, 🗑 deletes and **Start over**.
-   - **📍** next to a zone's name selects that zone on the picture and makes it flash.
    - **New picture, same zones:** taking a new snapshot (or clip frame / photo) keeps your zones, for when the lighting changed or the camera was re-aimed slightly. You get a warning if the new picture has a different shape, because the zones may then not line up.
    - The zone list shows how much of the picture the zones cover. People standing anywhere else show as "outside named zones".
+   - **Kind** (next to each zone's name): **Normal** only shows who is there. **Out of bounds** gives an alert as soon as someone is in it. **Watch** gives an alert when someone stays longer than **After (seconds)** (default 10). For both, **Alert for** is **Children** (children, and people not yet known to be adults, so a child seen only partly is not missed) or **Anyone**. Alert zones are outlined in red on the video.
+   - **People limit** (the small box at the end of each zone's row, any kind): leave it empty for no limit, or type a number to alert the teacher when more than that many people are in the zone for 2 s (`crowd_hold`), e.g. too many children on the slide. It is one alert for the zone, ending once the count has been back at or under the limit for 2 s. Who counts follows **Alert for**, which shows for any zone with a limit (default Children: everyone but tagged teachers in Live view). The limit shows on the video ("Slide (max 3)") and on the zone's card in Live view ("4 / 3").
 3. Save the room. On the main page pick it under **Room zones**: every flagged event then says where it happened, e.g. "possible push **in Reading corner**".
 
 Rooms are saved in `rooms/` (gitignored, since snapshots show the classroom).
@@ -60,7 +64,19 @@ Rooms are saved in `rooms/` (gitignored, since snapshots show the classroom).
 Open **Live view** in the sidebar, pick a saved room and press **Start**.
 - **Camera source** is filled in from the room: `0` for a webcam, or a clip such as `videos/test1.mp4` to try it without a camera. A network camera's `rtsp://` address has to be typed each time, because it is never saved.
 - Each person is labelled with their role and zone (e.g. "CHILD 3 - Reading corner"), and occupied zones are lightly shaded.
-- The **Who is where** panel lists each zone with the people in it and how long they have been there.
+- **Adult or child:** by default **everyone counts as a child unless tagged as the teacher**. Under the video, type the person's number (shown on the video and in the People tab) and press **Tag as teacher**; they then show as **TEACHER** and do not set off alerts in zones that alert for children only. **Untag** and **Clear tags** undo it. This needs no waiting and works behind tables: a child who drops out of view and comes back with a new number is still a child, so their zone alerts keep working. Only the teacher's tag belongs to a number: it follows them when the tracker renumbers them on the spot, and is kept if the same number comes back, but if they come back with a new number they show as a child until tagged again.
+- **Keeping the same number:** people are tracked with BoT-SORT (`tracker`: `safecradle/botsort_reid.yaml`), which keeps a lost person for 90 frames and recognises them by appearance when they reappear, so a brief miss or a short trip out of the picture keeps their number more often than the old tracker (`bytetrack.yaml`, still selectable). On our sample clip it gave fewer new numbers at the same frame rate. If the frame rate drops, set `with_reid: False` in that file.
+- **Guess adult/child from body size** (switch above the video) turns on the size-based guess instead; tags still win, and in this mode there is also **Tag as child**. It works from height, but only from frames where the whole body is seen (feet steadily visible, not cut off at the picture edge):
+  - A new person shows as **UNSURE** until there are 10 such frames (`role_min_frames`). Someone who is never seen whole (e.g. always behind a table) stays unsure.
+  - Height is adjusted for distance: people further back look shorter, so the view learns where the horizon is from anyone walking towards or away from the camera, and compares people's sizes, not their pixel heights. An adult walking right up to the camera no longer makes the adults further back look like children. Until someone has walked far enough (about 15% of the picture's height), plain heights are used as before.
+  - Once decided, the role only changes when the person is clearly on the other side of the child threshold (`child_ratio` ± `role_margin`), so it no longer flips back and forth.
+  - **Remembered adult size:** when a session ends (Stop, clip end, Edit zones, or coming back after leaving the page), the sizes of the people who were clearly adult-sized are saved with the room (`role_ref` in `rooms/<room>.json`: numbers only, the newest 20). The next session compares everyone with their median from the start, so a child alone in view is no longer called an adult. This is only done once a horizon has been learnt (someone walked towards or away from the camera), since plain heights mostly say how near someone stood. It is not saved from a feed whose shape differs from the room's snapshot, and saving the room with a picture of another shape drops it. **Forget adult size** (on Live view before Start) clears it, e.g. if a child was alone in view the first time. It does not make roles come sooner: that still needs whole-body frames.
+  - The main page uses the same distance-corrected sizes for the whole clip (no "unsure" there: people never seen whole are compared by plain height). *People and roles* shows "seen whole" or "height only" for each.
+  - Limits: it assumes a flat floor; the horizon is guessed from how people's heights change, and crouching, bending or sitting make that guess rough; without a remembered adult size, the tallest person seen sets the adult size (with no adult in view, the tallest child looks like an adult); head-to-body proportions were tried as a quicker cue but did not tell adults from children on our test clips (a high camera and head tilt change them more than age does); a tall child or short adult can still be mislabelled.
+- **Layout:** a status bar on top (● LIVE, room, camera, people in view; a stream address is never shown), the video with the frame rate under it, and beside it count tiles (adults in blue, children in orange, and unsure in grey when anyone is unsure, as on the video, plus children per adult) and a card per zone with how many are in it. Occupied zones are highlighted; alert zones carry an *Out of bounds* or *Watch* badge. Under the video, the **Alerts** and **People** tabs: alert history, and everyone in view with role, zone and the time they got there.
+- **Show zones** and **Show estimated feet** (switches above the video) can be changed while the view runs: it carries on where it was.
+- **Alerts** (zones set to Out of bounds or Watch, or with a people limit): while someone counts as in an alert zone, a red banner slides in above the video saying who, where and since when (e.g. "Child 3 in Store room (out of bounds) · since 10:42:13", or for a zone over its people limit "4 children in Slide (limit 3) · since 10:42:13"), the zone is filled red on the video (even with Show zones off) and its card pulses red. Someone counts as in a zone after the usual 0.5 s (2 s if their feet are hidden), and an alert ends once they have been out of it for 2 s. The **Alerts** tab keeps every alert since the page was opened (newest first, new ones flash, ongoing ones show a pulsing dot); it is in memory only and **Clear alerts** empties it. With **Sound & notifications** on (the default), each new alert also plays a short beep and shows a desktop notification (e.g. "SafeCradle: Out of bounds: Child 3 in Store room"), once per alert, so it is noticed even when the page is not being watched. Browsers allow sound and notifications only after you have clicked on the page (pressing Start is enough); the browser asks once for notification permission. Desktop notifications only work when the app is opened as localhost or over https; opened from another computer over plain http (e.g. http://192.168.x.x:8501) only the beep plays. Phone/watch notifications come later, and the main page does not use zone kinds yet. Animations are switched off if your system asks for reduced motion.
+- **Edit zones** pauses on the camera's current picture and opens the same zone editor as Room setup, with the room's zones. **Save and resume** updates the room (and its snapshot, now this camera picture) and carries on with the new zones; **Cancel** leaves the room as it was. With the view stopped, it takes a fresh picture from the camera source.
 - A person's zone only changes after they have stood in the new zone for 0.5 s (`zone_hold`), so standing on a shared boundary does not flicker.
 - **When the feet are hidden** (behind a table, another child or the picture edge), the position is worked out from, best first:
   1. where the feet were seen in the last 10 s, moved sideways as the hips move (`feet_memory`);
@@ -78,12 +94,19 @@ Open **Live view** in the sidebar, pick a saved room and press **Start**.
   - The zone is decided from the median position over the last 0.6 s (`point_smooth`).
   - Someone near the edge of their current zone stays in it until they are clearly past it (`zone_margin`, 3% of the picture).
   - When the tracker gives a person a new number (common when legs get hidden), the new number takes over that person's zone if it appears where they just were.
-- **Show estimated feet** (checkbox above the video) draws a dot where each person is taken to stand. The letter says how it was worked out: A ankles, M remembered, K knees, H hips, S shoulders, B box, L leg line. Green means sure, orange means estimated. Use it to see why a zone looks wrong.
+- **Show estimated feet** (switch above the video) draws a dot where each person is taken to stand. The letter says how it was worked out: A ankles, M remembered, K knees, H hips, S shoulders, B box, L leg line. Green means sure, orange means estimated. Use it to see why a zone looks wrong.
 - **Seated children:** the hips sit lower when sitting, so the hips estimate lands a little in front of the child (toward the camera). For classrooms where children mostly sit, lower `hip_drop` to about 1.0, and draw table zones to include the chairs and a little floor in front.
 - **Best fix, no code:** mount the camera high in a corner or overhead, looking down. Furniture then hides far fewer legs.
-- If the feed's shape differs from the room's snapshot, it shows a warning, because the zones may not line up. Redraw the room from that camera if so.
+- If the feed's shape differs from the room's snapshot, it shows a warning, because the zones may not line up. Use **Edit zones** to redraw them on that camera's picture.
 
-Nothing is recorded: frames are kept in memory only while the view runs. This step only tracks where people are; live alerts come later.
+Nothing is recorded: frames are kept in memory only while the view runs. If you leave the page while it runs, the camera is closed after 5 s. This step only tracks where people are; live alerts come later.
+
+## 2d. Privacy: face blurring
+Faces are blurred (pixelated) by default, everywhere the app shows or saves a picture: the Live view video, the main page's annotated video and event snapshots, the furniture-marking preview, and room snapshots (Room setup, and Live view's Edit zones).
+- **How:** the pose model already finds every person's nose, eyes and ears, so only each detected person's head is blurred. Nothing else in the picture (posters, toys, patterned walls) is ever blurred by mistake, and it costs no extra model or time. When the face points are not seen, the head is taken to be above the shoulders (someone facing away), or the top quarter of the person's box (`blur_box_top`). The area includes hair and forehead (`blur_pad`: raise it, e.g. 1.3, if edges of faces show). If the detector misses someone for a moment, the place where their head was stays blurred for 1 s (`blur_hold`).
+- **Still pictures** (room snapshots, clip frames, photos) are checked more thoroughly, at a lower confidence and higher resolution (`blur_snap_conf`, `blur_snap_imgsz`), because a missed person is not blurred. On the sample classroom this found 21 people instead of 9. The first picture takes a few seconds while the model loads.
+- **Switching it off:** **Blur faces** above the Live view video, or in the main page's sidebar (then press *Re-run detection*; the pose model does not run again), e.g. when the principal needs to identify someone in a flagged moment. Room snapshots are always blurred, because they are saved to `rooms/`. CLI: `--blur_faces 0`.
+- **Limits:** a person the model does not detect at all (very small, mostly hidden, unusual pose) is not blurred; in the video this is the same person who would also get no box or role. Room snapshots saved before blurring was added are not blurred: take the picture again on Room setup and save.
 
 ## 3. Command line (handy with Claude Code)
 ```
@@ -120,5 +143,5 @@ Speeds are measured in the adult's shoulder widths per second, so they work at a
 Child-to-child contact uses the same rules and can be switched off (`--child_child 0`). Run `python -m pytest tests` to check the rules on synthetic data.
 
 ## Safeguards
-Flags are for human review only; no automatic verdicts or reports. Processing runs on this computer.
+Flags are for human review only; no automatic verdicts or reports. Processing runs on this computer. Faces are blurred by default (section 2d).
 Cameras only in disclosed shared areas, never toilets or changing areas. Test with staged clips only.

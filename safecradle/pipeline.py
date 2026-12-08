@@ -11,7 +11,7 @@ from .render import render
 from .rooms import load_room
 
 STAFF_FILE = Path("staff_colour.json")   # one uniform colour list per camera setup
-EXTRACT_KEYS = ("model", "conf", "imgsz", "frame_stride", "max_seconds")
+EXTRACT_KEYS = ("model", "conf", "imgsz", "frame_stride", "max_seconds", "tracker")
 
 
 def file_hash(path):

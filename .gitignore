@@ -19,3 +19,6 @@ staff_colour.json
 
 # classroom snapshots and named zones (drawn on real camera views)
 rooms/
+
+# local notes for Claude Code
+CLAUDE.md
