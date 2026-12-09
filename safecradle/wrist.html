@@ -103,6 +103,7 @@
 </div>
 </div>
 <script>
+  if (location.search.includes('embed')) document.documentElement.classList.add('embed');   // live view: beside the video
   const band = document.getElementById('band'), title = document.getElementById('title'),
         detail = document.getElementById('detail'), note = document.getElementById('note'),
         more = document.getElementById('more');

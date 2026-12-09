@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so safecradle imports work
 from safecradle import live_ui as ui  # noqa: E402
@@ -38,6 +39,7 @@ VIDEOS = Path("videos")
 BURST_SECONDS = 60.0  # each refresh of the video plays frames for this long, then the next one starts
 FIRST_BURST = 0.5     # ...but the one inside a page run is short, so the page run ends and clears leftovers
 BURST_GAP = 0.05      # seconds between one burst ending and the next starting
+WRIST_HEIGHT = 420    # the embedded wristband beside the video (same as on Clip review)
 PANEL_EVERY = 0.5     # seconds between panel refreshes (at once when an alert starts or ends)
 FPS_EVERY = 2.0       # seconds between frame-rate updates under the video
 IDLE_CLOSE = 5.0      # close the camera when nothing has read from it for this long (page left)
@@ -312,7 +314,10 @@ def live_frame():
     status_slot, banner_slot = st.empty(), st.empty()
     view, side = st.columns([3, 1])
     frame_slot, fps_slot, warn_slot = view.empty(), view.empty(), view.empty()
-    tiles_slot, zones_slot = side.empty(), side.empty()
+    wrist_slot, tiles_slot, zones_slot = side.empty(), side.empty(), side.empty()
+    if wrist_url:                      # the teacher's wristband beside the video, as on Clip review (live: it polls /state)
+        with wrist_slot:
+            components.iframe(wrist_url + "?embed", height=WRIST_HEIGHT)
     alerts_tab, people_tab = st.tabs(["Alerts", "People"], key="live_tabs", on_change=tabs_changed)
     alerts_slot, people_slot = alerts_tab.empty(), people_tab.empty()
     notify_slot = st.empty()   # an invisible script, written only when alerts start
