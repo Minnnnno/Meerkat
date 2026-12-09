@@ -28,7 +28,7 @@ DEFAULTS = {
     "stop_drop": 0.6,              # speed must fall by 60% within stop_window
 
     "strike_margin": 1.0,          # wrist must get within 1 shoulder-width of the child's head or body
-    "strike_travel": 1.5,          # wind-up: hand must travel this many shoulder widths first (filters pats)
+    "strike_travel": 1.0,          # wind-up: hand must travel this many shoulder widths first (filters pats)
     "wind_window": 0.4,            # seconds before the peak in which that travel is measured
     "hand_meet": 0.5,              # hands this close (shoulder widths) at the stop = high five / hand game
 
