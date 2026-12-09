@@ -1,0 +1,23 @@
+/* Replay site only (replay/build.py adds it to the dashboard's page). */
+.replay-label {
+  background: var(--burrow); color: var(--dune); text-align: center; font-size: 14px; font-weight: 600;
+  padding: 8px 16px; border-bottom: 2px solid var(--saffron);
+}
+
+/* The two pictures: canvases drawn from the clip in place of the MJPEG <img>s. Hidden while "Camera off" shows. */
+.screen img[data-replay] { display: none !important; }
+.screen .replay-canvas { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+.screen:has(.off:not([hidden])) .replay-canvas { visibility: hidden; }
+
+.replay-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.replay-bar input[type="range"] { flex: 1 1 220px; accent-color: var(--saffron); }
+.replay-bar .r-time { font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 14px; min-width: 88px; }
+.replay-bar .r-note { flex-basis: 100%; color: var(--ink-2); font-size: 13px; }
+
+.replay-wrist { margin-bottom: 16px; }
+.replay-wrist h2 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); margin-bottom: 8px; }
+.replay-wrist iframe { width: 100%; height: 260px; border: 0; border-radius: var(--r-md); display: block; }
+.replay-wrist .hint { font-size: 13px; margin-top: 6px; }
+
+/* Things that need the centre's computer: not offered here. */
+body.replay #c-edit, body.replay #c-new, body.replay #demo-toggle, body.replay #demo { display: none !important; }

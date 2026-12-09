@@ -1,0 +1,30 @@
+
+.sc-wrap polygon.furn { stroke: #ffd700; stroke-dasharray: 8 3; fill: color-mix(in srgb, #ffd700 22%, transparent); }
+.sc-bar button.on { border-color: #ffd700; background: #ffd70033; font-weight: 600; }
+.sc-wrap { position: relative; width: 100%; user-select: none; touch-action: none; outline: none; cursor: crosshair; }
+.sc-img { display: block; width: 100%; height: auto; border-radius: 12px; pointer-events: none; }
+.sc-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.sc-poly { pointer-events: all; cursor: move; stroke: var(--c); stroke-width: 2; vector-effect: non-scaling-stroke;
+           stroke-linejoin: round; fill: color-mix(in srgb, var(--c) 18%, transparent); }
+.sc-poly.sel { stroke-width: 3; fill: color-mix(in srgb, var(--c) 30%, transparent); }
+.sc-hl { position: absolute; inset: 0; pointer-events: none; }
+.sc-label { position: absolute; transform: translate(-2px, calc(-100% - 3px)); padding: 1px 6px;
+            font: 600 12px/18px Inter, system-ui, sans-serif; color: #fff; background: var(--c); border-radius: 999px;
+            white-space: nowrap; box-shadow: 0 1px 3px #0004; }
+.sc-v { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; box-sizing: border-box;
+        background: #fff; border: 2px solid var(--c); border-radius: 50%; cursor: grab; pointer-events: auto; }
+.sc-m { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; box-sizing: border-box;
+        background: var(--c); opacity: 0.6; border: 1.5px solid #fff; border-radius: 50%; cursor: copy;
+        pointer-events: auto; }
+.sc-m:hover { opacity: 1; }
+.sc-poly.bad { stroke: #ff2b2b; stroke-width: 3; stroke-dasharray: 6 4;
+               fill: color-mix(in srgb, #ff2b2b 35%, transparent); }
+.sc-hint { font: 13px Inter, system-ui, sans-serif; color: inherit; opacity: .7; margin-top: 8px; line-height: 1.5; }
+.sc-msg { font: 600 13px Inter, system-ui, sans-serif; color: #eb3232; margin-top: 6px; min-height: 18px; }
+.sc-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.sc-btn { font: 600 13px Inter, system-ui, sans-serif; padding: 5px 14px; border-radius: 999px;
+          border: 1px solid color-mix(in srgb, currentColor 22%, transparent); background: transparent;
+          color: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
+.sc-btn:focus-visible { outline: 2px solid #EB9423; outline-offset: 2px; }
+.sc-btn:disabled { opacity: 0.35; cursor: default; }
+.sc-btn:not(:disabled):hover { border-color: #EB9423; background: color-mix(in srgb, #EB9423 14%, transparent); }

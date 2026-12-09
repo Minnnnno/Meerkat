@@ -1,0 +1,4 @@
+# Deploy only the built replay site: never the raw videos, .env, rooms/ or anything else.
+/*
+!site
+!vercel.json

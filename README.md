@@ -142,6 +142,40 @@ python analyze_video.py videos/test1.mp4 --room "Room 2"     # report the named 
 Prints people, roles and flagged events. Saves `annotated.mp4`, `events.csv`, `result.json` and
 event snapshots under `runs/`.
 
+## 3b. Online demo: the replay site (Vercel)
+Vercel and other free hosts can't run the pose model or a camera, so the online demo is a **replay**: detection runs
+once on this computer, on a recorded clip, and the website plays that clip back with what Live view showed at each
+moment. Alerts, the teacher's **Busy** badge, the wristband and the dashboard's This week / End of day tabs all work,
+with no server behind them. The page says so at the top: *"Replay of a recorded classroom session. Live mode runs on
+the centre's computer, see README."* Live mode is everything above (sections 2–2d, or `python dashboard/server.py`).
+
+What's in it: `videos/IMG_5314.mp4` (staged, teammates' consent): the teacher works at the craft table (a **Task
+area**, so they are **Busy**), children play at the chair stack (a **Watch** zone: cued after 3 s while the teacher is
+busy) and one climbs onto the table (a **No standing** outline). The room is `replay/demo_room.json`. Possible
+strike / push checks are left out of this clip (`--no-behaviour`): it has no hitting, and they misfire on a child
+getting up quickly.
+
+**Rebuild it** (about 2 minutes, CPU is fine), after changing the detection, the zones or the dashboard's page:
+```
+python replay/build.py videos/IMG_5314.mp4 --teacher 2 --no-behaviour
+python -m http.server -d site 8090        # check it: http://localhost:8090
+```
+`--teacher 2` tags track 2 as the teacher, as **Tag as teacher** does in Live view (the number is drawn on the
+video). It writes `site/`: the dashboard's page files, `replay.js` (answers the page's `/api/...` calls from files),
+`site/replay/clip.mp4` (camera picture with **faces blurred** beside the model's view) and `timeline.json`, and
+`site/data/` (the sample history). Only the blurred clip is kept: **watch it through before publishing** and check
+every face is pixelated. To change only the page or sample data, without re-running detection:
+`python replay/build.py --site-only`.
+
+**Deploy** (commit `site/` first; `vercel.json` says to serve it as it is, with no build step):
+- **From GitHub (easiest for the team):** on vercel.com, **Add New → Project**, import this repository, leave the
+  settings as they are and **Deploy**. Every push to the branch redeploys it.
+- **From this computer:** `npx vercel login`, then `npx vercel --prod` in this folder. `.vercelignore` makes sure only
+  `site/` is uploaded: never `videos/`, `rooms/` or `.env`.
+
+Backup if Vercel is down: the same `site/` folder works on any static host (Netlify drop, GitHub Pages, a Hugging
+Face Space set to "Static"). Last resort: the Cloudflare tunnel to the real app on this computer.
+
 ## 4. Filming test clips
 - Camera high in a corner looking down, like real CCTV. Whole bodies in frame.
 - 1 adult + 1 "child" (teammate kneeling or sitting so they're clearly shorter).
