@@ -14,59 +14,66 @@ from safecradle.pipeline import (clear_staff, get_raw, load_staff, room_zones_fo
 from safecradle.render import render
 from safecradle.rooms import list_rooms
 
-st.set_page_config(page_title="Meerkat", layout="wide")
+st.set_page_config(page_title="Meerkat · Clip review", page_icon=ui.FAVICON, layout="wide")
 UPLOADS = Path("uploads"); UPLOADS.mkdir(exist_ok=True)
 VIDEOS = Path("videos"); VIDEOS.mkdir(exist_ok=True)
 ss = st.session_state
 ss.setdefault("start", 0)
 ss.setdefault("overrides", {})
 
-st.html(ui.CSS + "<style>.block-container{padding-top:1.4rem}</style>")
-st.title("Meerkat")
-st.caption("Preschool CCTV review assistant: flags possible rough contact and climbing on furniture "
-           "for the principal to review. Prototype; flags are not verdicts.")
+ui.page_chrome(st)
+st.html(ui.hero_html("Clip review", "Turns hours of CCTV into a few moments to check: possible rough contact and "
+                     "climbing on furniture, for the principal to review. Flags are never verdicts.",
+                     eyebrow="Meerkat · for the moments you can't be everywhere"))
 
 # ------------------------------------------------------------ sidebar settings
 with st.sidebar:
-    st.header("Pose model (re-runs the model)")
+    st.caption("Settings")
     cfg = dict(DEFAULTS)
-    cfg["model"] = st.selectbox("Model", ["yolov8n-pose.pt", "yolov8s-pose.pt", "yolov8m-pose.pt"],
+    pose_box = st.expander("Pose model", icon=":material/accessibility_new:")
+    pose_box.caption("Changing these runs the pose model again.")
+    cfg["model"] = pose_box.selectbox("Model", ["yolov8n-pose.pt", "yolov8s-pose.pt", "yolov8m-pose.pt"],
                                 help="n = fastest, s/m = more accurate but slower")
-    cfg["frame_stride"] = st.select_slider("Analyse every Nth frame", [1, 2, 3, 4], value=DEFAULTS["frame_stride"])
-    cfg["max_seconds"] = st.number_input("Max seconds of video", 10, 3600, DEFAULTS["max_seconds"], 10)
-    cfg["conf"] = st.slider("Person confidence", 0.1, 0.9, DEFAULTS["conf"], 0.05)
+    cfg["frame_stride"] = pose_box.select_slider("Analyse every Nth frame", [1, 2, 3, 4], value=DEFAULTS["frame_stride"])
+    cfg["max_seconds"] = pose_box.number_input("Max seconds of video", 10, 3600, DEFAULTS["max_seconds"], 10)
+    cfg["conf"] = pose_box.slider("Person confidence", 0.1, 0.9, DEFAULTS["conf"], 0.05)
 
-    st.header("Privacy")
-    cfg["blur_faces"] = int(st.checkbox("Blur faces", value=bool(DEFAULTS["blur_faces"]),
+    priv_box = st.expander("Privacy", icon=":material/visibility_off:", expanded=True)
+    cfg["blur_faces"] = int(priv_box.checkbox("Blur faces", value=bool(DEFAULTS["blur_faces"]),
                                         help="Pixelate each person's head on the annotated video and event "
                                              "snapshots. Switch off only when someone must be identified, then "
                                              "press Re-run detection (the pose model does not run again)."))
 
-    st.header("Detection (instant)")
-    cfg["role_mode"] = st.radio("Adult / child detection", ["staged", "real"], horizontal=True,
+    who_box = st.expander("Adults and children", icon=":material/group:")
+    cfg["role_mode"] = who_box.radio("Adult / child detection", ["staged", "real"], horizontal=True,
                                 index=["staged", "real"].index(DEFAULTS["role_mode"]),
                                 help="staged = shorter person is the child, allowing for distance when seen whole. "
                                      "real = judge by body size, for real classrooms with 5 or more people")
-    cfg["child_ratio"] = st.slider("Child if shorter than this x tallest person", 0.4, 0.95, DEFAULTS["child_ratio"], 0.05,
+    cfg["child_ratio"] = who_box.slider("Child if shorter than this x tallest person", 0.4, 0.95, DEFAULTS["child_ratio"], 0.05,
                                    help="Used in staged mode, and in real mode when fewer than 5 people are in view")
     if cfg["role_mode"] == "real":
-        cfg["adult_size"] = st.slider("Adult if body is this x typical size", 1.0, 2.0, DEFAULTS["adult_size"], 0.05)
-    cfg["contact_margin"] = st.slider("Touch distance (shoulder widths)", 0.0, 1.5, DEFAULTS["contact_margin"], 0.05)
-    cfg["strike_speed"] = st.slider("Strike speed (shoulder widths / s)", 3.0, 25.0, DEFAULTS["strike_speed"], 0.5,
+        cfg["adult_size"] = who_box.slider("Adult if body is this x typical size", 1.0, 2.0, DEFAULTS["adult_size"], 0.05)
+    hit_box = st.expander("Strike, push and yank", icon=":material/back_hand:")
+    hit_box.caption("Detection settings apply instantly with Re-run.")
+    cfg["contact_margin"] = hit_box.slider("Touch distance (shoulder widths)", 0.0, 1.5, DEFAULTS["contact_margin"], 0.05)
+    cfg["strike_speed"] = hit_box.slider("Strike speed (shoulder widths / s)", 3.0, 25.0, DEFAULTS["strike_speed"], 0.5,
                                     help="Lower = more sensitive. Check the wrist-speed chart to tune.")
-    cfg["strike_margin"] = st.slider("Strike reach (shoulder widths from head or body)", 0.2, 2.0, DEFAULTS["strike_margin"], 0.1)
-    cfg["stop_drop"] = st.slider("Sudden stop: speed drop", 0.2, 0.95, DEFAULTS["stop_drop"], 0.05)
-    cfg["push_speed"] = st.slider("Push speed (shoulder widths / s)", 1.0, 15.0, DEFAULTS["push_speed"], 0.5)
-    cfg["yank_speed"] = st.slider("Yank speed (shoulder widths / s)", 1.0, 15.0, DEFAULTS["yank_speed"], 0.5)
-    cfg["disp_speed"] = st.slider("Child jolt speed (body heights / s)", 0.3, 4.0, DEFAULTS["disp_speed"], 0.1)
-    cfg["shake_amp"] = st.slider("Shake size (fraction of child height)", 0.01, 0.15, DEFAULTS["shake_amp"], 0.005)
-    cfg["child_child"] = int(st.checkbox("Also check child-to-child contact", value=bool(DEFAULTS["child_child"])))
-    cfg["child_child_factor"] = st.slider("Child-to-child strictness", 1.0, 4.0, DEFAULTS["child_child_factor"], 0.25,
+    cfg["strike_margin"] = hit_box.slider("Strike reach (shoulder widths from head or body)", 0.2, 2.0, DEFAULTS["strike_margin"], 0.1)
+    cfg["stop_drop"] = hit_box.slider("Sudden stop: speed drop", 0.2, 0.95, DEFAULTS["stop_drop"], 0.05)
+    cfg["push_speed"] = hit_box.slider("Push speed (shoulder widths / s)", 1.0, 15.0, DEFAULTS["push_speed"], 0.5)
+    cfg["yank_speed"] = hit_box.slider("Yank speed (shoulder widths / s)", 1.0, 15.0, DEFAULTS["yank_speed"], 0.5)
+    cfg["disp_speed"] = hit_box.slider("Child jolt speed (body heights / s)", 0.3, 4.0, DEFAULTS["disp_speed"], 0.1)
+    more_box = st.expander("Shake, children and climbing", icon=":material/vibration:")
+    cfg["shake_amp"] = more_box.slider("Shake size (fraction of child height)", 0.01, 0.15, DEFAULTS["shake_amp"], 0.005)
+    cfg["child_child"] = int(more_box.checkbox("Also check child-to-child contact", value=bool(DEFAULTS["child_child"])))
+    cfg["child_child_factor"] = more_box.slider("Child-to-child strictness", 1.0, 4.0, DEFAULTS["child_child_factor"], 0.25,
                                           help="2 = a child's movement must be twice as strong as an adult's to be flagged")
-    cfg["climb_seconds"] = st.slider("On furniture for at least (s)", 0.2, 3.0, DEFAULTS["climb_seconds"], 0.1)
-    cfg["alert_threshold"] = st.slider("Alert threshold (risk)", 30, 95, DEFAULTS["alert_threshold"], 5)
+    cfg["climb_seconds"] = more_box.slider("On furniture for at least (s)", 0.2, 3.0, DEFAULTS["climb_seconds"], 0.1)
+    alert_box = st.expander("Alerts", icon=":material/notifications:", expanded=True)
+    cfg["alert_threshold"] = alert_box.slider("Alert threshold (risk)", 30, 95, DEFAULTS["alert_threshold"], 5)
 
 # ------------------------------------------------------------ choose video
+st.html(ui.section_html("Choose a clip", "upload one, or pick from the videos/ folder"))
 c1, c2 = st.columns([3, 2])
 with c1:
     up = st.file_uploader("Upload a CCTV-style video", type=["mp4", "mov", "avi", "mkv", "m4v"])
@@ -139,9 +146,9 @@ st.html(ui.review_tiles_html(len(res["events"]), max(res["risk"] or [0]), rcfg["
 left, right = st.columns([3, 2])
 with left:
     st.video(str(out / "annotated.mp4"), start_time=int(ss.start))
-    st.caption("Blue = adult, orange = child, red = the pair being flagged. Bar on top = risk score.")
+    st.html(ui.legend_html())
 with right:
-    st.subheader("Flagged for review")
+    st.html(ui.section_html("Flagged for review", f"{len(res['events'])} moment{'s' if len(res['events']) != 1 else ''}"))
     if not res["events"]:
         st.html(ui.nothing_flagged_html())
     for e in res["events"]:
@@ -162,16 +169,16 @@ with right:
                 fbp.write_text(json.dumps(data))
 
 # ------------------------------------------------------------ timeline
-st.subheader("Risk timeline")
+st.html(ui.section_html("Risk timeline", "shaded = flagged, dashed line = alert threshold"))
 df = pd.DataFrame({"t": res["t"], "risk": res["risk"], "type": [x or "-" for x in res["type"]]})
-line = alt.Chart(df).mark_line().encode(x=alt.X("t:Q", title="seconds"), y=alt.Y("risk:Q", scale=alt.Scale(domain=[0, 100])),
+line = alt.Chart(df).mark_line(color=ui.BRAND["dusk"], strokeWidth=2).encode(x=alt.X("t:Q", title="seconds"), y=alt.Y("risk:Q", scale=alt.Scale(domain=[0, 100])),
                                         tooltip=["t", "risk", "type"])
-thr = alt.Chart(pd.DataFrame({"y": [rcfg["alert_threshold"]]})).mark_rule(strokeDash=[4, 4], color="red").encode(y="y:Q")
+thr = alt.Chart(pd.DataFrame({"y": [rcfg["alert_threshold"]]})).mark_rule(strokeDash=[4, 4], color="#eb3232").encode(y="y:Q")
 layers = [line, thr]
 if res["events"]:
     ev = pd.DataFrame(res["events"])
-    layers.insert(0, alt.Chart(ev).mark_rect(opacity=0.15, color="red").encode(x="start:Q", x2="end:Q"))
-st.altair_chart(alt.layer(*layers).properties(height=220), width="stretch")
+    layers.insert(0, alt.Chart(ev).mark_rect(opacity=0.14, color="#eb3232").encode(x="start:Q", x2="end:Q"))
+st.altair_chart(ui.brand_chart(alt.layer(*layers), height=220), width="stretch")
 
 # ------------------------------------------------------------ tabs: tuning, roles, accuracy, downloads
 t_tune, t_roles, t_acc, t_dl = st.tabs(["Tuning", "People and roles", "Accuracy", "Downloads"], key="review_tabs",
@@ -184,8 +191,8 @@ with t_tune:
     if rows:
         sdf = pd.DataFrame(rows)
         ch = alt.Chart(sdf).mark_line().encode(x="t:Q", y=alt.Y("speed:Q", title="shoulder widths / s"), color="person:N")
-        rule = alt.Chart(pd.DataFrame({"y": [rcfg["strike_speed"]]})).mark_rule(color="red", strokeDash=[4, 4]).encode(y="y:Q")
-        st.altair_chart(ch + rule, width="stretch")
+        rule = alt.Chart(pd.DataFrame({"y": [rcfg["strike_speed"]]})).mark_rule(color="#eb3232", strokeDash=[4, 4]).encode(y="y:Q")
+        st.altair_chart(ui.brand_chart(ch + rule), width="stretch")
         st.caption("Normal actions (pats, guiding) should stay under the red line; staged strikes should cross it.")
     else:
         st.write("No wrist data.")

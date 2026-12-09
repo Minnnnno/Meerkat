@@ -25,6 +25,10 @@
     toast._t = setTimeout(() => t.classList.remove("show"), 3200);
   };
 
+  const SKEL = `<div class="skel" aria-busy="true" aria-label="Loading"><i class="h1"></i><i class="w60"></i><i class="w40"></i><i class="block"></i></div>`;
+  const TRASH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>`;
+  const setOnline = (ok) => { const o = $("#offline"); if (o) o.hidden = ok; };
+
   let config = null;
   let view = "now";
   let dayRoom = localStorage.getItem("meerkat.room") || "k1";
@@ -52,8 +56,8 @@
   async function pollNow() {
     try {
       const data = await api("/api/now");
+      setOnline(true);
       lastNow = data;
-      if ($("#now-dot")) $("#now-dot").hidden = !data.rooms.some((r) => r.status === "backup");
       const cam = $("#cam");
       cam.classList.toggle("on", data.camera.live);
       cam.textContent = data.camera.live ? `Camera live${data.camera.room_name ? ` in ${data.camera.room_name}` : ""}` : "Camera off";
@@ -67,7 +71,7 @@
       }
       if (!busyHere()) lastRev = data.rev;
     } catch (e) {
-      /* server restarting; try again next tick */
+      setOnline(false);   /* server restarting; try again next tick */
     }
   }
 
@@ -96,7 +100,7 @@
 
   function renderNow(data) {
     const el = $("#view-now");
-    if (!data) { el.innerHTML = `<p class="muted">Loading…</p>`; return; }
+    if (!data) { el.innerHTML = SKEL; return; }
     const h = headline(data);
     const top = data.headsup.find((x) => !x.past);
     const sub = top && top.state === data.state
@@ -155,7 +159,7 @@
   /* ------------------------------------------------------------------ WEEK */
   async function loadWeek() {
     const el = $("#view-week");
-    if (!el.innerHTML) el.innerHTML = `<p class="muted">Loading…</p>`;
+    if (!el.innerHTML) el.innerHTML = SKEL;
     try { renderWeek(await api("/api/week")); } catch (e) { el.innerHTML = `<p class="muted">Couldn't load this week: ${esc(e.message)}</p>`; }
   }
 
@@ -193,7 +197,7 @@
           <h2>When and where it happens</h2>
           <span class="note">Last 7 days, by half hour</span>
         </div>
-        <div class="heat-wrap">${heatmap(w.heatmap)}
+        <div class="heat-wrap">${w.heatmap.rows.some((r) => r.minutes.some((v) => v > 0)) ? "" : `<p class="empty-state" style="margin-bottom:14px"><img src="brand/meerkat-icon.svg" alt=""><span><strong>No uncovered minutes this week.</strong>Every door, window and climbing spot had an adult nearby.</span></p>`}${heatmap(w.heatmap)}
           <div class="heat-foot">${heatScale(w.heatmap)}<button class="linkish" id="heat-table-btn" aria-expanded="false">Show as table</button></div>
           <div id="heat-table" hidden>${heatTable(w.heatmap)}</div>
         </div>
@@ -282,13 +286,13 @@
     const max = Math.max(...hm.rows.flatMap((r) => r.minutes), 0.1);
     let hotCol = 0, hotV = -1;
     for (let i = 0; i < n; i++) { const s = hm.rows.reduce((a, r) => a + r.minutes[i], 0); if (s > hotV) { hotV = s; hotCol = i; } }
-    let html = `<div class="heat" style="grid-template-columns:130px repeat(${n}, minmax(26px, 1fr))">`;
+    let html = `<div class="heat" aria-hidden="true" style="grid-template-columns:130px repeat(${n}, minmax(26px, 1fr))">`;
     html += hm.bands.map((b) => `<div class="band${hotCol >= b.start && hotCol < b.end ? " hot" : ""}" style="grid-column:${b.start + 2} / ${b.end + 2}" title="${esc(b.state)}">${esc(b.end - b.start > 1 ? b.state : b.short)}</div>`).join("");
     hm.rows.forEach((r, ri) => {
       html += `<div class="rowname" style="grid-row:${ri + 2};grid-column:1">${esc(r.name)}</div>`;
       r.minutes.forEach((v, i) => {
-        html += `<button class="cell" style="grid-row:${ri + 2};grid-column:${i + 2};background:${heatColor(v, max)}"
-          data-r="${ri}" data-i="${i}" aria-label="${esc(r.name)}, ${hm.slots[i]}: ${mins(v)} uncovered minutes, ${plural(r.cues[i], "cue")}"></button>`;
+        html += `<div class="cell" style="grid-row:${ri + 2};grid-column:${i + 2};background:${heatColor(v, max)}"
+          data-r="${ri}" data-i="${i}"></div>`;
       });
     });
     hm.slots.forEach((s, i) => { if (s.endsWith(":00") && (i % 4 === 0)) html += `<div class="hour" style="grid-column:${i + 2} / span 2">${s}</div>`; });
@@ -323,9 +327,7 @@
     };
     el.querySelectorAll(".cell").forEach((c) => {
       c.addEventListener("mousemove", (e) => show(c, e.clientX, e.clientY));
-      c.addEventListener("focus", () => { const b = c.getBoundingClientRect(); show(c, b.right, b.bottom); });
       c.addEventListener("mouseleave", () => (tip.hidden = true));
-      c.addEventListener("blur", () => (tip.hidden = true));
     });
   }
 
@@ -334,9 +336,9 @@
   function fixRow(s, idx, top) {
     const [first, ...rest] = s.options;
     const px = Math.max(4, Math.round((s.minutes_week / Math.max(top, 0.1)) * 100));
-    const why = s.top_reason ? `<span class="chip-s" title="Adults were ${esc(s.top_reason)} in ${s.top_reason_n} of ${s.cues} cues">${esc(short(s.top_reason))}</span>` : "";
-    const backup = s.backup_calls ? `<span class="chip-s" title="Backup was called ${s.backup_calls} times">${plural(s.backup_calls, "backup")}</span>` : "";
-    const idea = s.ideas.length ? `<span class="chip-s idea" title="“${esc(s.ideas[0])}”">Teacher idea</span>` : "";
+    const why = s.top_reason ? `<span class="chip-s" tabindex="0" data-tip="Adults were ${esc(s.top_reason)} in ${s.top_reason_n} of ${s.cues} cues">${esc(short(s.top_reason))}</span>` : "";
+    const backup = s.backup_calls ? `<span class="chip-s" tabindex="0" data-tip="Backup was called ${s.backup_calls} times">${plural(s.backup_calls, "backup")}</span>` : "";
+    const idea = s.ideas.length ? `<span class="chip-s idea" tabindex="0" data-tip="“${esc(s.ideas[0])}”">Teacher idea</span>` : "";
     return `<div class="fx" data-i="${idx}">
       <div class="fx-when">${esc(s.start)}–${esc(s.end)}</div>
       <div class="fx-where">${esc(s.room_name)}, ${esc(lc(s.zone_name))}</div>
@@ -344,9 +346,9 @@
       <div class="fx-why">${why}${backup}${idea}</div>
       <div class="fx-act">
         <button class="btn primary" data-try="${idx}" data-o="0" title="${esc(first.long)}">${esc(first.short)}</button>
-        <details class="more"><summary>More</summary>
+        <details class="more"><summary aria-label="More options">More ▾</summary>
           <div class="more-pop">
-            ${rest.map((o, k) => `<button class="btn" data-try="${idx}" data-o="${k + 1}" title="${esc(o.long)}">${esc(o.short)}</button>`).join("")}
+            ${rest.map((o, k) => `<button class="btn" data-try="${idx}" data-o="${k + 1}">${esc(o.short)}<span class="opt-long">${esc(o.long)}</span></button>`).join("")}
             <form class="own" data-try-own="${idx}"><input type="text" placeholder="Our own idea" aria-label="Our own idea"><button class="btn" type="submit">Try</button></form>
           </div>
         </details>
@@ -445,7 +447,12 @@
     if (cam.edit) { api("/api/live/edit/cancel", {}).catch(() => {}); cam.edit = null; }   // redrawn mid-edit
     const el = $("#view-camera");
     el.innerHTML = `
-      <h1 class="lede small-lede">What Meerkat sees</h1>
+      <div class="cam-head">
+        <h1 class="lede small-lede">Live view</h1>
+        <p>Who is where, right now. Nothing is recorded.</p>
+      </div>
+      <div class="cam-card">
+      <h2>Camera and room</h2>
       <div class="cam-bar">
         <label>Room <select id="c-room"></select></label>
         <label class="grow">Camera source
@@ -460,7 +467,9 @@
       </div>
       <div class="cam-opts" id="c-opts"></div>
       <p class="cam-msg" id="c-msg" role="status" aria-live="polite"></p>
+      </div>
       <div id="c-live">
+        <div class="cam-card">
         <div id="p-status"></div>
         <div id="p-banner" class="cam-banner"></div>
         <div class="cam-grid">
@@ -474,9 +483,10 @@
           </figure>
         </div>
         <div id="c-warn" class="cam-warn" hidden></div>
+        </div>
         <div class="cam-lower">
-          <div class="cam-side"><div id="p-tiles"></div><div id="p-zones"></div></div>
-          <div class="cam-detail">
+          <div class="cam-side cam-card"><h2>In the room</h2><div id="p-tiles"></div><div id="p-zones"></div></div>
+          <div class="cam-detail cam-card">
             <div class="cam-tagbar" id="c-tagbar">
               <label>Person ID <input id="c-pid" type="number" min="0" step="1" value="1"></label>
               <button type="button" class="btn" data-tag="adult">Tag as teacher</button>
@@ -595,7 +605,7 @@
   async function pollCamera() {
     if (view !== "camera" || cam.edit) return;
     let s;
-    try { s = await api(`/api/live/state?room=${encodeURIComponent(cam.room)}&since=${cam.since ?? 0}`); } catch (e) { return; }
+    try { s = await api(`/api/live/state?room=${encodeURIComponent(cam.room)}&since=${cam.since ?? 0}`); setOnline(true); } catch (e) { setOnline(false); return; }
     if (view !== "camera" || cam.edit || !$("#c-live")) return;
     if (cam.since === null) { cam.since = s.notice_count; cam.session = s.session; }   // don't replay older alerts
     else if (s.session !== cam.session) { cam.session = s.session; cam.since = 0; }    // new session: count from 0
@@ -759,7 +769,7 @@
           <input data-z="${esc(z.id)}" data-f="name" value="${esc(z.name)}" aria-label="Zone name">
           <select data-z="${esc(z.id)}" data-f="kind" aria-label="Kind" title="Normal: only shows who is there. Out of bounds: alerts as soon as someone is in it. Watch: alerts when someone stays longer than a set time. Task area: a tagged teacher in it counts as busy.">${opt(ed.kinds, kind)}</select>
           <input data-z="${esc(z.id)}" data-f="max_people" type="number" min="0" max="50" step="1" value="${z.max_people ?? ""}" placeholder="Max" aria-label="People limit" title="People limit: alert when more than this many people are in the zone for 2 seconds. Empty: no limit.">
-          <button type="button" class="ez-del" data-del="${esc(z.id)}" title="Delete this zone (Undo above the picture brings it back)" aria-label="Delete ${esc(z.name)}">🗑</button>
+          <button type="button" class="ez-del" data-del="${esc(z.id)}" title="Delete this zone (Undo above the picture brings it back)" aria-label="Delete ${esc(z.name)}">${TRASH}</button>
         </div>
         <label class="ez-sub"><input type="checkbox" data-z="${esc(z.id)}" data-f="furniture" ${z.no_standing ? "checked" : ""}> No standing (furniture)</label>
         ${alerting ? `<div class="ez-sub">
@@ -799,7 +809,7 @@
   /* ------------------------------------------------------------------ DAY */
   async function loadDay() {
     const el = $("#view-day");
-    if (!el.innerHTML) el.innerHTML = `<p class="muted">Loading…</p>`;
+    if (!el.innerHTML) el.innerHTML = SKEL;
     try { renderDay(await api(`/api/day?room=${encodeURIComponent(dayRoom)}`)); } catch (e) { el.innerHTML = `<p class="muted">Couldn't load today: ${esc(e.message)}</p>`; }
   }
 
@@ -848,7 +858,7 @@
       <h1 class="lede">${esc(lede)}</h1>
       <p class="sub">${esc(sub)} <span class="muted">${esc(d.date_label)}.</span></p>
       <div class="day-cols">
-        <section aria-label="Today's cues">${d.cues.map(cueItem).join("") || ""}</section>
+        <section aria-label="Today's cues">${d.cues.map(cueItem).join("") || `<div class="empty-state"><img src="brand/meerkat-icon.svg" alt=""><span><strong>A quiet day.</strong>No cues in ${esc(d.room_name)}. If something happened that Meerkat missed, add it on the right.</span></div>`}</section>
         <aside>
           <div class="panel">
             <h2>How your ratings tune the buzz</h2>
@@ -939,7 +949,8 @@
     fillDemoRooms("k1");
     room.addEventListener("change", fillDemoZones);
     $("#d-start").addEventListener("click", async () => {
-      await api("/api/cues/start", { room: room.value, zone: zone.value, busy_reason: $("#d-reason").value, tier: 1 });
+      try { await api("/api/cues/start", { room: room.value, zone: $("#d-zone").value, busy_reason: $("#d-reason").value, tier: 1 }); toast("Cue started."); }
+      catch (e) { toast(e.message); }
       pollNow();
     });
     $("#d-reset").addEventListener("click", async () => {
@@ -978,12 +989,24 @@
     try { await api(`/api/cues/${b.dataset.ack}/ack`, {}); toast("Thanks. The room knows you're coming."); pollNow(); } catch (err) { toast(err.message); }
   });
 
+  // "More" menus close on Esc or a click outside them
+  document.addEventListener("click", (e) => {
+    document.querySelectorAll("details.more[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    document.querySelectorAll("details.more[open]").forEach((d) => { d.open = false; d.querySelector("summary").focus(); });
+  });
+
   ["input", "change"].forEach((ev) => document.addEventListener(ev, (e) => {
     if (e.target.closest && e.target.closest("#main form")) lastInteract = Date.now();
   }));
 
   async function boot() {
-    config = await api("/api/config");
+    for (;;) {                                   // server still starting: say so and retry, instead of a blank page
+      try { config = await api("/api/config"); setOnline(true); break; }
+      catch (e) { setOnline(false); $("#view-week").hidden = false; $("#view-week").innerHTML = SKEL; await new Promise((r) => setTimeout(r, 2000)); }
+    }
     setupDemo();
     window.addEventListener("hashchange", route);
     tick(); setInterval(tick, 10000);

@@ -1,0 +1,50 @@
+/* Meerkat design tokens. Saffron leads, Burrow carries the text, Dune is the paper, Dusk is the second colour.
+   Light and dark follow the system setting (light-dark()). Fonts are served from brand/fonts, so the demo works offline. */
+@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url("brand/fonts/inter-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url("brand/fonts/inter-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 700; font-display: swap; src: url("brand/fonts/inter-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 700; font-display: swap; src: url("brand/fonts/plus-jakarta-sans-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 800; font-display: swap; src: url("brand/fonts/plus-jakarta-sans-800-normal.woff2") format("woff2"); }
+
+:root {
+  color-scheme: light dark;
+
+  /* brand */
+  --saffron: #EB9423;
+  --burrow: #2D1E14;
+  --dune: #F7EDDF;
+  --dusk: #89618B;
+
+  /* surfaces and text */
+  --bg: light-dark(#F7EDDF, #1F150E);
+  --surface: light-dark(#FFFAF3, #2D1E14);
+  --surface-2: light-dark(#F1E4D1, #3A2A1E);
+  --line: light-dark(#E4D6C3, #4A3626);
+  --line-2: light-dark(#EDE2D2, #3A2A1E);
+  --ink: light-dark(#2D1E14, #F7EDDF);
+  --ink-2: light-dark(#5E4C3E, #D8C8B4);   /* 7:1 on Dune */
+  --ink-3: light-dark(#715F4E, #B6A48F);   /* >= 4.5:1 on Dune and on #1F150E */
+
+  /* accents */
+  --accent: var(--saffron);
+  --accent-ink: var(--burrow);            /* text on Saffron: 6.7:1 */
+  --accent-soft: light-dark(#FBE6C6, #4A3218);
+  --dusk-ink: light-dark(#6E4A70, #E3B6E5);
+  --dusk-soft: light-dark(#EFE3EF, #3B2A3C);
+
+  /* status text (readable on the surfaces), and the detection colours drawn on the video */
+  --alarm: light-dark(#B3261E, #FF8A80);
+  --alarm-soft: light-dark(#FBE3E0, #4A1F1A);
+  --good: light-dark(#1F7A3D, #7BD69C);
+  --good-soft: light-dark(#E2F2E6, #1D3A26);
+  --adult: #2896eb; --child: #ffaa28; --alert: #eb3232; --ok: #21c354; --unsure: #969696;
+
+  /* shape and type */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --shadow: 0 1px 2px rgba(45, 30, 20, .06), 0 6px 20px rgba(45, 30, 20, .07);
+  --shadow-lg: 0 18px 40px rgba(45, 30, 20, .18);
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+}

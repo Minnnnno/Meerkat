@@ -1,0 +1,60 @@
+# Meerkat brand theme. Saffron leads, Burrow carries the text, Dune is the paper.
+# Light and dark follow the viewer's system setting (Settings menu > Theme can override it).
+[server]
+enableStaticServing = true   # serves ./static at app/static (the brand fonts)
+
+[theme]
+font = "Inter, system-ui, sans-serif"
+headingFont = "'Plus Jakarta Sans', Inter, sans-serif"
+headingFontWeights = [800, 800, 700, 700, 700, 700]
+baseRadius = "medium"
+buttonRadius = "full"
+showWidgetBorder = true
+chartCategoricalColors = ["#89618B", "#2896eb", "#EB9423", "#3f8f6b", "#c2185b", "#6b5a4c", "#00897b", "#8e24aa"]
+
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/fonts/inter-400-normal.woff2"
+weight = 400
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/fonts/inter-600-normal.woff2"
+weight = 600
+[[theme.fontFaces]]
+family = "Plus Jakarta Sans"
+url = "app/static/fonts/plus-jakarta-sans-700-normal.woff2"
+weight = 700
+[[theme.fontFaces]]
+family = "Plus Jakarta Sans"
+url = "app/static/fonts/plus-jakarta-sans-800-normal.woff2"
+weight = 800
+
+[theme.light]
+primaryColor = "#EB9423"
+backgroundColor = "#F7EDDF"
+secondaryBackgroundColor = "#FFFAF3"
+textColor = "#2D1E14"
+borderColor = "#E4D6C3"
+linkColor = "#7A4F84"
+blueColor = "#89618B"              # st.info boxes use the brand's second colour, Dusk
+blueBackgroundColor = "#EFE3EF"
+blueTextColor = "#6E4A70"
+
+[theme.light.sidebar]
+backgroundColor = "#FFFAF3"
+secondaryBackgroundColor = "#F7EDDF"
+
+[theme.dark]
+primaryColor = "#EB9423"
+backgroundColor = "#1F150E"
+secondaryBackgroundColor = "#2D1E14"
+textColor = "#F7EDDF"
+borderColor = "#4A3626"
+linkColor = "#E3B6E5"
+blueColor = "#B98ABB"
+blueBackgroundColor = "#3B2A3C"
+blueTextColor = "#E3B6E5"
+
+[theme.dark.sidebar]
+backgroundColor = "#2D1E14"
+secondaryBackgroundColor = "#3A2A1E"

@@ -16,6 +16,7 @@ import numpy as np
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so safecradle imports work
+from safecradle import live_ui as ui  # noqa: E402
 from safecradle import privacy  # noqa: E402
 from safecradle.config import DEFAULTS  # noqa: E402
 from safecradle.live import FrameSource  # noqa: E402
@@ -23,7 +24,8 @@ from safecradle.rooms import (find_overlaps, grab_frame, list_rooms, load_room, 
                               save_room, shape_mismatch)
 from safecradle.zone_editor import zone_panel  # noqa: E402
 
-st.set_page_config(page_title="Meerkat: room setup", layout="wide")
+st.set_page_config(page_title="Meerkat · Room setup", page_icon=ui.FAVICON, layout="wide")
+ui.page_chrome(st)
 ss = st.session_state
 VIDEOS = Path("videos")
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
@@ -121,11 +123,13 @@ if "taken" in ss:               # picture taken from the preview, before the pag
     use_frame(*ss.pop("taken"))
 
 # ---------------------------------------------------------------- page
-st.title("Room setup: named zones")
-st.caption("Draw the areas of the room on the camera view and name them. Flagged events then say which zone "
-           "they happened in. Everything stays on this computer.")
+st.html(ui.hero_html("Room setup", "Draw the areas of the room on the camera view and name them. Flagged events "
+                     "then say which zone they happened in. Everything stays on this computer."))
 
-with st.expander("1. Get a picture of the room, or open a saved room", expanded=ss.snap is None):
+st.html(ui.step_html(1, "Get a picture of the room", "live camera, a clip, a photo or a saved room",
+                     done=ss.snap is not None))
+with st.expander("Picture source" if ss.snap is None else "Change the picture, or open another saved room",
+                 expanded=ss.snap is None, icon=":material/photo_camera:"):
     if ss.zones:
         st.caption(f"Your {len(ss.zones)} zones are kept when you take a new picture: use this when the lighting "
                    "changed or the camera was re-aimed slightly. Opening a saved room replaces them.")
@@ -177,12 +181,13 @@ if ss.snap is None:
     st.info("Start by taking a picture from the live camera, a clip or a photo.")
     st.stop()
 
-st.subheader("2. Draw and name the zones")
+st.html(ui.step_html(2, "Draw and name the zones", "drag to draw, drag corners to follow the floor",
+                     done=bool(ss.zones)))
 if ss.shape_warn:
     st.warning(ss.shape_warn)
 zone_panel("zones", ss.snap, ss.doc)
 
-st.subheader("3. Save the room")
+st.html(ui.step_html(3, "Save the room"))
 s1, s2, s3 = st.columns([2, 1, 2], vertical_alignment="bottom")
 s1.text_input("Room name", key="room_name", placeholder="e.g. Room 2 (K1)")
 if s2.button("Save room", type="primary", width="stretch"):

@@ -42,13 +42,13 @@ PANEL_EVERY = 0.5     # seconds between panel refreshes (at once when an alert s
 FPS_EVERY = 2.0       # seconds between frame-rate updates under the video
 IDLE_CLOSE = 5.0      # close the camera when nothing has read from it for this long (page left)
 
-st.set_page_config(page_title="Meerkat: live view", layout="wide")
+st.set_page_config(page_title="Meerkat · Live view", page_icon=ui.FAVICON, layout="wide")
 ss = st.session_state
 ss.setdefault("live_on", False)
 ss.setdefault("live_edit", False)
 ss.setdefault("edit_doc", 0)
 ss.setdefault("alert_log", [])   # every alert this browser session (memory only, never saved)
-st.html(ui.CSS)
+ui.page_chrome(st)
 
 
 def source_from_label(label):
@@ -140,9 +140,8 @@ def tabs_changed():
 
 
 # ---------------------------------------------------------------- page
-st.title("Live view")
-st.caption("Tracks people on the camera feed and shows the named zone each one is standing in, "
-           "using a room saved on the Room setup page. Nothing is recorded.")
+st.html(ui.hero_html("Live view", "Tracks people on the camera feed and shows the named zone each one is "
+                     "standing in, using a room saved on Room setup. Nothing is recorded."))
 wrist_url = wrist.serve()
 if wrist_url:
     st.link_button("Open wrist view (the teacher's watch)", wrist_url, icon=":material/watch:")
@@ -172,7 +171,7 @@ with c3:
               help="Pause on the camera's current picture and reshape, add, rename or set the kind of this room's zones.")
 
 if ss.live_edit:
-    st.subheader(f"Edit zones: {room['name']}")
+    st.html(ui.section_html(f"Edit zones: {room['name']}"))
     st.caption("Paused on the camera's picture from when you pressed Edit zones. Saving updates the room and "
                "its snapshot, then the view carries on.")
     zone_panel("edit_zones", ss.edit_frame, ss.edit_doc)
@@ -194,28 +193,30 @@ if ss.live_edit:
     e3.caption(":orange[Unsaved changes]" if ss.get("edit_zones_dirty") else "")
     st.stop()
 
-o1, o6, o2, o4, o5, o3 = st.columns([1, 1, 1.4, 1.6, 1.8, 1.2], vertical_alignment="center")
-o1.toggle("Show zones", value=True, key="show_zones", help="Draw the room's zones on the video. "
-          "Zones with an alert going on are always drawn.")
-o6.toggle("Blur faces", value=True, key="blur_faces",
-          help="Pixelate each person's head on the video, for privacy. Switch off only when someone must be "
-               "identified. Pictures kept for Edit zones and the room snapshot are always blurred.")
-o2.toggle("Show estimated feet", key="show_feet",
-          help="Draws a dot where each person is taken to be standing, with a letter for how it "
-               "was worked out: A ankles seen, M feet remembered, K from the knees, H from the "
-               "hips, S from the shoulders, B box bottom, L the zone the legs cross (feet estimate just "
-               "outside every zone). Handy when a zone looks wrong.")
-o4.toggle("Sound & notifications", value=True, key="alert_notify",
-          help="Beep and show a desktop notification when an alert starts. The browser asks once for "
-               "permission after your next click. Notifications work when the app is opened on this computer "
-               "(localhost) or over https; otherwise only the beep plays.")
-o5.toggle("Guess adult/child from body size", key="guess_roles",
-          help="Off: everyone counts as a child unless you tag them as the teacher (below the video). "
-               "On: adults and children are told apart by body size once someone is seen whole for about a "
-               "second (\"unsure\" until then). Tags always win.")
-st.toggle("Detect possible hits, pushes, shaking and face-down sleeping", value=True, key="watch_actions",
-          help="Flags for a person to check, never a verdict. The live frame rate is low, so quick movements "
-               "can be missed and ordinary play can be flagged.")
+with st.container(border=True):
+    st.html(ui.section_html("Display & alerts"))
+    o1, o6, o2, o4, o5, o3 = st.columns([1, 1, 1.4, 1.6, 1.8, 1.2], vertical_alignment="center")
+    o1.toggle("Show zones", value=True, key="show_zones", help="Draw the room's zones on the video. "
+              "Zones with an alert going on are always drawn.")
+    o6.toggle("Blur faces", value=True, key="blur_faces",
+              help="Pixelate each person's head on the video, for privacy. Switch off only when someone must be "
+                   "identified. Pictures kept for Edit zones and the room snapshot are always blurred.")
+    o2.toggle("Show estimated feet", key="show_feet",
+              help="Draws a dot where each person is taken to be standing, with a letter for how it "
+                   "was worked out: A ankles seen, M feet remembered, K from the knees, H from the "
+                   "hips, S from the shoulders, B box bottom, L the zone the legs cross (feet estimate just "
+                   "outside every zone). Handy when a zone looks wrong.")
+    o4.toggle("Sound & notifications", value=True, key="alert_notify",
+              help="Beep and show a desktop notification when an alert starts. The browser asks once for "
+                   "permission after your next click. Notifications work when the app is opened on this computer "
+                   "(localhost) or over https; otherwise only the beep plays.")
+    o5.toggle("Guess adult/child from body size", key="guess_roles",
+              help="Off: everyone counts as a child unless you tag them as the teacher (below the video). "
+                   "On: adults and children are told apart by body size once someone is seen whole for about a "
+                   "second (\"unsure\" until then). Tags always win.")
+    st.toggle("Detect possible hits, pushes, shaking and face-down sleeping", value=True, key="watch_actions",
+              help="Flags for a person to check, never a verdict. The live frame rate is low, so quick movements "
+                   "can be missed and ordinary play can be flagged.")
 if ss.alert_notify:
     st.html(ui.NOTIFY_SETUP, unsafe_allow_javascript=True)   # runs once per browser tab (it guards itself)
 if o3.button("Clear alerts", icon=":material/delete_sweep:", disabled=not ss.alert_log, width="stretch",
