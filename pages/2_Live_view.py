@@ -154,7 +154,7 @@ if not rooms:
     st.stop()
 
 busy = ss.live_on or ss.live_edit
-c1, c2, c3 = st.columns([2, 3, 3], vertical_alignment="bottom")
+c1, c2, c3 = st.columns([2, 2.6, 3.6], vertical_alignment="bottom")   # room for "Edit zones" in full
 room_name = c1.selectbox("Room", rooms, disabled=busy)
 room = load_room(room_name)
 source = c2.text_input("Camera source", value=source_from_label(room.get("source")), key=f"src_{room_name}",
@@ -162,7 +162,7 @@ source = c2.text_input("Camera source", value=source_from_label(room.get("source
                        help="0 = this computer's webcam (1, 2... for others), an rtsp:// or http:// camera "
                             "address, or a clip such as videos/test1.mp4 to try it out. Not saved.")
 with c3:
-    b1, b2, b3 = st.columns(3)
+    b1, b2, b3 = st.columns([1, 1, 1.4])
     b1.button("Start", icon=":material/play_arrow:", type="primary", disabled=busy or not source.strip(),
               width="stretch", on_click=start)
     b2.button("Stop", icon=":material/stop:", disabled=not ss.live_on, width="stretch", on_click=stop)
@@ -195,7 +195,8 @@ if ss.live_edit:
 
 with st.container(border=True):
     st.html(ui.section_html("Display & alerts"))
-    o1, o6, o2, o4, o5, o3 = st.columns([1, 1, 1.4, 1.6, 1.8, 1.2], vertical_alignment="center")
+    o1, o6, o2 = st.columns(3, vertical_alignment="center")      # two rows of three, so no label is cut short
+    o4, o5, o3 = st.columns(3, vertical_alignment="center")
     o1.toggle("Show zones", value=True, key="show_zones", help="Draw the room's zones on the video. "
               "Zones with an alert going on are always drawn.")
     o6.toggle("Blur faces", value=True, key="blur_faces",

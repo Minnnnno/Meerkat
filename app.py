@@ -108,7 +108,10 @@ redo = g2.button("Re-run detection with current settings / roles", icon=":materi
 if go or redo:
     if go:
         ss.video, ss.overrides, ss.start = str(video_path), {}, 0
+        ss.removed = set()                           # moments taken off the review list (this session only)
     ss.room = None if room_pick == "None" else room_pick
+    look = st.empty()
+    look.html(ui.lookout_html())                     # static card; only the bar below updates as frames go by
     bar = st.progress(0.0, "Starting...")
     try:
         out = run_dir(ss.video, cfg)
@@ -120,12 +123,12 @@ if go or redo:
         (out / "result.json").write_text(json.dumps({"config": cfg, **ss.result}))
         pd.DataFrame(ss.result["events"]).to_csv(out / "events.csv", index=False)
         ss.out, ss.cfg = str(out), cfg
-        bar.empty()
+        bar.empty(); look.empty()
     except ModuleNotFoundError as e:
-        bar.empty(); st.error(f"Missing package: {e.name}. Run: pip install -r requirements.txt")
+        bar.empty(); look.empty(); st.error(f"Missing package: {e.name}. Run: pip install -r requirements.txt")
         st.stop()
     except Exception as e:
-        bar.empty(); st.exception(e); st.stop()
+        bar.empty(); look.empty(); st.exception(e); st.stop()
 
 if "result" not in ss:
     st.html(ui.empty_review_html())
@@ -145,29 +148,41 @@ seconds = (res["t"][-1] - res["t"][0]) if len(res["t"]) > 1 else 0
 st.html(ui.review_status_html(Path(ss.video).name, res.get("room"), seconds, n_people, len(res["events"])))
 st.html(ui.review_tiles_html(len(res["events"]), max(res["risk"] or [0]), rcfg["alert_threshold"], n_ad, n_ch))
 
+removed = ss.setdefault("removed", set())
+shown = [e for e in res["events"] if e["id"] not in removed]
 left, right = st.columns([3, 2])
 with left:
     st.video(str(out / "annotated.mp4"), start_time=int(ss.start))
     st.html(ui.legend_html())
     st.markdown("**What the teacher's watch shows** (it lights up as the video reaches each flagged moment; "
                 "events you mark *Looks fine* no longer do)")
-    fine = {e["id"] for e in res["events"] if ss.get(f"fb{e['id']}") == "Looks fine"}   # choices from the cards
+    fine = {e["id"] for e in res["events"] if ss.get(f"fb{e['id']}") == "Looks fine"} | removed   # choices from the cards
     components.html(wrist.embed_html(wrist.items(res["events"], fine)), height=420)
 with right:
-    st.html(ui.section_html("Flagged for review", f"{len(res['events'])} moment{'s' if len(res['events']) != 1 else ''}"))
+    verdicts = [ss.get(f"fb{e['id']}", "Not reviewed") for e in shown]   # choices made on the cards
+    st.html(ui.review_progress_html(len(shown), verdicts.count("Looks fine"), verdicts.count("Concerning")))
+    if removed:
+        if st.button(f"Restore {len(removed)} removed moment{'s' if len(removed) != 1 else ''}", icon=":material/undo:",
+                     type="tertiary"):
+            removed.clear(); st.rerun()
     if not res["events"]:
         st.html(ui.nothing_flagged_html())
-    for e in res["events"]:
+    elif not shown:
+        st.html(ui.all_removed_html())
+    for e in shown:
         with st.container(border=True):
             a, b = st.columns([2, 3])
             img = out / "events" / f"event_{e['id']}.jpg"
             if img.exists():
                 a.image(str(img))
+            a.button("Remove", icon=":material/delete:", key=f"rm{e['id']}", type="tertiary",
+                     on_click=removed.add, args=(e["id"],), help="Take this moment off the list (Restore brings it back)")
             b.html(ui.event_head_html(e, roles, bool(res.get("room_zones")), rcfg["alert_threshold"]))
             if b.button("Jump to clip", icon=":material/replay:", key=f"j{e['id']}"):
                 ss.start = max(0, e["start"] - 2); st.rerun()
-            fb = b.radio("Review", ["Not reviewed", "Looks fine", "Concerning"], key=f"fb{e['id']}",
-                         horizontal=True, label_visibility="collapsed")
+            fb = st.segmented_control("Review", ["Not reviewed", "Looks fine", "Concerning"], key=f"fb{e['id']}",
+                                      default="Not reviewed", required=True, format_func=ui.REVIEW_CHOICE.get,
+                                      label_visibility="collapsed", width="stretch") or "Not reviewed"
             if fb != "Not reviewed":
                 fbp = out / "feedback.json"
                 data = json.loads(fbp.read_text()) if fbp.exists() else {}

@@ -75,8 +75,10 @@ def zone_panel(key, image, doc):
         if not ss[key]:
             st.caption("No zones yet. Drag on the picture to draw one, then shape it to the floor.")
         for i, z in enumerate(ss[key]):
-            c_dot, c_name, c_kind, c_max, c_del = st.columns([0.25, 1.9, 1.5, 0.95, 0.55], vertical_alignment="bottom")
-            c_dot.markdown(f"<div style='width:14px;height:14px;border-radius:3px;margin-bottom:12px;"
+            # Two rows so nothing is cut short in the narrow panel: colour, name, delete; then kind and people limit.
+            c_dot, c_name, c_del = st.columns([0.25, 2.6, 0.6], vertical_alignment="center")
+            _, c_kind, c_max = st.columns([0.25, 1.8, 1.4], vertical_alignment="center")
+            c_dot.markdown(f"<div style='width:14px;height:14px;border-radius:3px;"
                            f"background:{COLOURS[i % len(COLOURS)]}'></div>", unsafe_allow_html=True)
             s = alert_settings(z)
             wk = {f: f"{key}_{f}_{z['id']}" for f in ("name", "kind", "alert_for", "watch_seconds", "max_people", "busy_seconds")}

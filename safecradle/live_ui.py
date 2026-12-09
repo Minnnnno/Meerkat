@@ -5,6 +5,7 @@ and injects CSS once. Replacing an element restarts its CSS animations, so the p
 when its HTML changes, and these pieces avoid text that ticks every second: they show clock times
 ("since 10:42:13") rather than running counters. Anything a user typed (zone names) is escaped.
 """
+import base64
 import json
 import time
 from pathlib import Path
@@ -156,7 +157,7 @@ CSS = """
 # Streamlit pages only (the dashboard links CSS above, not this): what the theme in .streamlit/config.toml can't set.
 PAGE_CSS = """
 <style>
-.block-container { padding-top: 1.6rem; }
+.block-container { padding-top: 4.25rem; }   /* clear of Streamlit's 60px top bar */
 /* Brand rule: text on Saffron is Burrow (6.7:1), never white (2.3:1). */
 [data-testid="stBaseButton-primary"]:not(:disabled), [data-testid="stBaseButton-primary"]:not(:disabled) * { color: #2D1E14 !important; }
 [data-testid="stBaseButton-primary"] { font-weight: 600; }
@@ -168,42 +169,86 @@ PAGE_CSS = """
 [data-testid="stTab"][aria-selected="true"],
 [data-testid="stSliderThumbValue"], [data-testid="stSliderTickBarMin"], [data-testid="stSliderTickBarMax"] { color: inherit !important; }
 /* Wordmark beside the sidebar logo. Drawn as text so it takes the theme's text colour: Burrow on light, Dune on dark. */
-[data-testid="stSidebarHeader"] div:has(> img) { display: flex; align-items: center; gap: 12px; }
-[data-testid="stSidebarHeader"] div:has(> img)::after { content: "meerkat"; font-family: "Plus Jakarta Sans", Inter, sans-serif;
+/* On the main page the logo sits in a div; on the other pages Streamlit wraps it in a "home" link button. */
+[data-testid="stSidebarHeader"] :is(div, button):has(> img) { display: flex; align-items: center; gap: 12px; color: inherit; }
+[data-testid="stSidebarHeader"] :is(div, button):has(> img)::after { content: "meerkat"; font-family: "Plus Jakarta Sans", Inter, sans-serif;
     font-weight: 800; font-size: 1.65rem; line-height: 1; letter-spacing: -.035em; white-space: nowrap; color: inherit; }
 /* The main page's file is app.py, so Streamlit names it "app" in the page list. */
 [data-testid="stSidebarNav"] a:has(> span[label="app"]) > span { display: none; }
 [data-testid="stSidebarNav"] a:has(> span[label="app"])::after { content: "Clip review"; line-height: 1.6; padding: 2px 0; font-size: .875rem; white-space: nowrap; overflow: visible; }
 [data-testid="stSidebarNav"] a[aria-current="page"]:has(> span[label="app"])::after { font-weight: 600; }
+/* Zone list (Room setup, Edit zones): the delete column is narrow, so the bin button drops its side padding to stay visible. */
+[class*="st-key-"][class*="_del_"] button { padding: 0 !important; width: 40px !important; min-width: 40px !important;
+    height: 40px; justify-content: center; font-size: 18px; }
+[class*="st-key-"][class*="_del_"] button p { font-size: 18px; }
+/* Lookout card (shown while a clip is analysed). */
+.sc-lookout { display: flex; align-items: center; gap: 22px; padding: 16px 22px; border-radius: 16px; border: 1px solid var(--line);
+    background: radial-gradient(50% 160% at 0% 50%, rgba(235, 148, 35, .16), transparent 70%), var(--card); }
+.sc-scope { position: relative; width: 92px; height: 104px; flex: none; display: flex; align-items: flex-end; justify-content: center; }
+.sc-turn { position: relative; height: 96px; transform-origin: 50% 100%; z-index: 1; }
+.sc-turn img { height: 96px; display: block; position: relative; z-index: 1; }
+.sc-beam { position: absolute; left: 52%; top: 4px; width: 130px; height: 46px; opacity: .9;
+    background: linear-gradient(90deg, rgba(235, 148, 35, .55), rgba(235, 148, 35, 0));
+    clip-path: polygon(0 42%, 100% 0, 100% 100%, 0 58%); transform-origin: 0 50%; }
+.sc-ground { position: absolute; bottom: 0; left: 50%; width: 70px; height: 8px; margin-left: -35px; border-radius: 50%;
+    background: color-mix(in srgb, currentColor 14%, transparent); }
+.sc-lookout .sc-eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #89618B; margin: 0 0 2px; }
+.sc-lt { font-family: "Plus Jakarta Sans", Inter, sans-serif; font-weight: 800; font-size: 20px; margin-bottom: 2px; }
+.sc-dots { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
+.sc-dots i { width: 5px; height: 5px; border-radius: 50%; background: #EB9423; }
+[data-testid="stProgress"] [role="progressbar"] > div { border-radius: 999px; }
+/* Review progress header of the flagged list. */
+.sc-rp { display: flex; align-items: center; gap: 14px; margin: 4px 0 2px; }
+.sc-rp-title { display: flex; align-items: baseline; gap: 10px; font-family: "Plus Jakarta Sans", Inter, sans-serif; font-weight: 800; font-size: 18px; }
+.sc-rp-title .sc-sub { font-family: Inter, sans-serif; font-weight: 400; font-size: 13px; opacity: .65; }
+.sc-rp-l { font-size: 13px; opacity: .8; }
+.sc-ring { position: relative; width: 52px; height: 52px; flex: none; --sc-rc: #EB9423; }
+.sc-ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; --sc-pp: var(--p);
+    background: conic-gradient(var(--sc-rc) calc(var(--sc-pp) * 1%), color-mix(in srgb, currentColor 12%, transparent) 0);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+            mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
+.sc-ring-c { position: absolute; inset: 0; display: grid; place-items: center; font-family: "Plus Jakarta Sans", Inter, sans-serif; font-size: 16px; }
+.sc-ring-c img { height: 30px; }
+.sc-rp.sc-complete .sc-ring { --sc-rc: #21c354; }
+.sc-rp-done { margin: 8px 0 4px; padding: 10px 14px; border-radius: 12px; font-size: 13px;
+    border: 1px solid color-mix(in srgb, #21c354 45%, transparent); background: color-mix(in srgb, #21c354 10%, transparent); }
+/* Review choice on each event card: the chosen answer takes its colour. */
+[class*="st-key-fb"] [data-testid="stButtonGroup"] { width: 100%; }
+[class*="st-key-fb"] button { flex: 1 1 auto; font-weight: 600; padding-left: 8px !important; padding-right: 8px !important; white-space: nowrap; }
+/* Brand rule: no Saffron text on Dune, so the selected "To review" keeps the text colour (its Saffron outline stays). */
+[class*="st-key-fb"] button:nth-child(1)[aria-checked="true"], [class*="st-key-fb"] button:nth-child(1)[aria-checked="true"] * { color: inherit !important; }
+[class*="st-key-fb"] button:nth-child(2)[aria-checked="true"] { background: #21c354 !important; border-color: #21c354 !important; color: #0d2a16 !important; }
+[class*="st-key-fb"] button:nth-child(3)[aria-checked="true"] { background: #eb3232 !important; border-color: #eb3232 !important; color: #fff !important; }
+[class*="st-key-fb"] button:nth-child(2)[aria-checked="true"] *, [class*="st-key-fb"] button:nth-child(3)[aria-checked="true"] * { color: inherit !important; }
 [data-testid="stMetricValue"] { font-family: "Plus Jakarta Sans", Inter, sans-serif; font-weight: 800; }
 
 /* ---------------------------------------------------------------- motion (Streamlit pages only)
    Entrances play once when an element first appears; nothing that updates every frame (Live view panels) animates in.
    Everything here is skipped for people who ask for reduced motion. */
+@property --sc-pp { syntax: "\3c number\3e "; inherits: false; initial-value: 0; }
 @property --sc-n { syntax: "\\3c integer\\3e ";   /* the integer type, escaped: st.html strips a literal tag */
             inherits: false; initial-value: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  /* Meerkat pops up out of its burrow, then keeps a lookout: a small head turn every few seconds. */
-  [data-testid="stSidebarHeader"] div:has(> img) { overflow: hidden; padding-bottom: 2px; }
-  [data-testid="stSidebarHeader"] img { transform-origin: 50% 100%;
-      animation: sc-peek .9s cubic-bezier(.34, 1.56, .64, 1) .15s both, sc-lookout 7s ease-in-out 2.5s infinite; }
-  [data-testid="stSidebarHeader"] img:hover { animation: sc-wiggle .6s ease-in-out; }
-  [data-testid="stSidebarHeader"] div:has(> img)::after { animation: sc-word .7s cubic-bezier(.2, .8, .2, 1) .45s both; }
-  @keyframes sc-peek { 0% { transform: translateY(110%) scale(.85); opacity: 0; } 60% { opacity: 1; } 100% { transform: none; } }
-  @keyframes sc-lookout { 0%, 84%, 100% { transform: none; } 88% { transform: rotate(-7deg); } 92% { transform: rotate(6deg); }
-                          96% { transform: rotate(-2deg); } }
-  @keyframes sc-wiggle { 25% { transform: rotate(-9deg) translateY(-3px); } 50% { transform: rotate(8deg) translateY(-5px); }
-                         75% { transform: rotate(-4deg) translateY(-2px); } }
+  /* Sidebar logo shakes on hover. */
+  [data-testid="stSidebarHeader"] img { transform-origin: 50% 100%; }
+  [data-testid="stSidebarHeader"] img:hover { animation: sc-shake .5s ease-in-out; }
+  [data-testid="stSidebarHeader"] :is(div, button):has(> img)::after { animation: sc-word .7s cubic-bezier(.2, .8, .2, 1) .45s both; }
+  html[data-sc-loaded] [data-testid="stSidebarHeader"] :is(div, button):has(> img)::after { animation: none; }
+  @keyframes sc-shake { 20% { transform: rotate(-8deg); } 40% { transform: rotate(7deg); } 60% { transform: rotate(-5deg); }
+                        80% { transform: rotate(3deg); } }
   @keyframes sc-word { from { opacity: 0; transform: translateX(-10px); letter-spacing: .1em; filter: blur(4px); }
                        to { opacity: 1; transform: none; letter-spacing: -.035em; filter: none; } }
 
   /* Page header: eyebrow, title and line rise in turn; a slow Saffron/Dusk glow drifts behind them. */
   .sc-hero { position: relative; isolation: isolate; }
-  .sc-hero::before { content: ""; position: absolute; z-index: -1; inset: -30% 35% -30% -6%; pointer-events: none;
-      background: radial-gradient(closest-side, rgba(235, 148, 35, .18), transparent),
-                  radial-gradient(closest-side at 75% 60%, rgba(137, 97, 139, .16), transparent);
-      filter: blur(12px); animation: sc-drift 14s ease-in-out infinite alternate; }
-  @keyframes sc-drift { from { transform: translate(-4%, -6%) scale(1); } to { transform: translate(10%, 8%) scale(1.15); } }
+  .sc-hero::before { content: ""; position: absolute; z-index: -1; inset: 0 -4%; pointer-events: none;
+      background: radial-gradient(40% 70% at 30% 50%, rgba(235, 148, 35, .2), transparent 70%),
+                  radial-gradient(35% 65% at 62% 55%, rgba(137, 97, 139, .18), transparent 70%);
+      background-size: 140% 140%; background-repeat: no-repeat;
+      -webkit-mask-image: radial-gradient(farthest-side, #000 45%, transparent);
+              mask-image: radial-gradient(farthest-side, #000 45%, transparent);
+      animation: sc-drift 14s ease-in-out infinite alternate; }
+  @keyframes sc-drift { from { background-position: 0% 30%; } to { background-position: 100% 70%; } }
   .sc-hero .sc-eyebrow, .sc-hero h1, .sc-hero p { animation: sc-rise .7s cubic-bezier(.2, .8, .2, 1) both; }
   .sc-hero h1 { animation-delay: .08s; }
   .sc-hero p:not(.sc-eyebrow) { animation-delay: .18s; }
@@ -251,20 +296,19 @@ PAGE_CSS = """
   @keyframes sc-scan { 0% { transform: translateY(-100%); opacity: 1; } 90% { opacity: 1; } 100% { transform: translateY(700px); opacity: 0; } }
 
   /* Flagged-event cards slide in one after another and lift on hover; their risk meter fills with a bounce. */
-  [data-testid="stLayoutWrapper"]:has(.sc-ev) { animation: sc-slide-in .6s cubic-bezier(.2, .8, .2, 1) both;
-      transition: transform .25s cubic-bezier(.2, .8, .2, 1), box-shadow .25s; border-radius: 12px; }
-  [data-testid="stLayoutWrapper"]:has(.sc-ev):nth-child(2) { animation-delay: .35s; }
-  [data-testid="stLayoutWrapper"]:has(.sc-ev):nth-child(3) { animation-delay: .45s; }
-  [data-testid="stLayoutWrapper"]:has(.sc-ev):nth-child(4) { animation-delay: .55s; }
-  [data-testid="stLayoutWrapper"]:has(.sc-ev):nth-child(5) { animation-delay: .65s; }
-  [data-testid="stLayoutWrapper"]:has(.sc-ev):nth-child(n+6) { animation-delay: .75s; }
-  [data-testid="stLayoutWrapper"]:has(.sc-ev):hover { transform: translateY(-3px);
-      box-shadow: 0 10px 28px -12px rgba(45, 30, 20, .35), 0 0 0 1px rgba(235, 148, 35, .35); }
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.sc-ev) { animation: sc-slide-in .6s cubic-bezier(.2, .8, .2, 1) both;
+      transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.sc-ev):nth-child(2) { animation-delay: .35s; }
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.sc-ev):nth-child(3) { animation-delay: .45s; }
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.sc-ev):nth-child(4) { animation-delay: .55s; }
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.sc-ev):nth-child(5) { animation-delay: .65s; }
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.sc-ev):nth-child(n+6) { animation-delay: .75s; }
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.sc-ev):hover { transform: translateY(-3px); }
   @keyframes sc-slide-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
   .sc-type { animation: sc-pop .5s cubic-bezier(.34, 1.56, .64, 1) .5s both; }
   @keyframes sc-pop { from { transform: scale(.6); opacity: 0; } }
   [data-testid="stImage"] img { transition: transform .4s cubic-bezier(.2, .8, .2, 1); }
-  [data-testid="stLayoutWrapper"]:has(.sc-ev):hover [data-testid="stImage"] img { transform: scale(1.04); }
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.sc-ev):hover [data-testid="stImage"] img { transform: scale(1.04); }
 
   /* Room setup: a finished step's tick pops. */
   .sc-step.sc-done .sc-num { animation: sc-pop .55s cubic-bezier(.34, 1.56, .64, 1) both; }
@@ -277,6 +321,22 @@ PAGE_CSS = """
   [data-testid="stBaseButton-secondary"]:not(:disabled):hover { border-color: #EB9423 !important;
       box-shadow: 0 6px 18px -10px rgba(235, 148, 35, .6); }
 
+  /* Lookout: the meerkat turns to scan one way then the other, its beam sweeping; the dots tick. */
+  .sc-turn { animation: sc-look 3.6s cubic-bezier(.65, 0, .35, 1) infinite; }
+  @keyframes sc-look { 0%, 38% { transform: scaleX(1); } 50%, 88% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
+  .sc-beam { animation: sc-beam 1.8s ease-in-out infinite alternate; }
+  @keyframes sc-beam { from { transform: rotate(-14deg); opacity: .55; } to { transform: rotate(16deg); opacity: 1; } }
+  .sc-lookout { animation: sc-rise .5s cubic-bezier(.2, .8, .2, 1) both; }
+  .sc-dots i { animation: sc-tick 1.2s ease-in-out infinite; }
+  .sc-dots i:nth-child(2) { animation-delay: .2s; }
+  .sc-dots i:nth-child(3) { animation-delay: .4s; }
+  @keyframes sc-tick { 0%, 60%, 100% { opacity: .25; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+  /* Review progress: the ring fills and its count pops each time a decision is made; the all-done note rises. */
+  .sc-ring::before { animation: sc-ring .8s cubic-bezier(.2, .8, .2, 1) both; }
+  @keyframes sc-ring { from { --sc-pp: 0; } }
+  .sc-ring-c { animation: sc-pop .45s cubic-bezier(.34, 1.56, .64, 1) .15s both; }
+  .sc-rp-done { animation: sc-rise .6s cubic-bezier(.2, .8, .2, 1) .2s both; }
+  [class*="st-key-fb"] button { transition: background .2s, border-color .2s, transform .15s; }
   /* Sidebar pages nudge right on hover. */
   [data-testid="stSidebarNav"] a { transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
   [data-testid="stSidebarNav"] a:hover { transform: translateX(4px); }
@@ -577,6 +637,11 @@ def event_head_html(e, roles, has_room, threshold):
         f'<div class="sc-risk">risk {risk:.0f} / 100 · for review, not a verdict</div></div>')
 
 
+def all_removed_html():
+    return _ui('<div class="sc-card"><b>Every flagged moment was removed from the list.</b><br>'
+               '<span class="sc-muted">Use Restore above to bring them back.</span></div>')
+
+
 def nothing_flagged_html():
     return _ui('<div class="sc-card sc-good"><b>Nothing above the alert threshold.</b><br>'
                '<span class="sc-muted">Lower the alert threshold or the speed settings in the sidebar to see weaker moments.</span></div>')
@@ -612,14 +677,19 @@ def role_row_html(tid, r):
 # ---------------------------------------------------------------- page chrome (brand layout pieces)
 BRAND = {"saffron": "#EB9423", "burrow": "#2D1E14", "dune": "#F7EDDF", "dusk": "#89618B"}
 _BRAND_DIR = Path(__file__).resolve().parents[1] / "dashboard" / "static" / "brand"
-ICON = str(_BRAND_DIR / "favicon-tile.svg")        # rounded Dune tile, reads on light and dark sidebars
-FAVICON = str(_BRAND_DIR / "favicon-180.png")
+ICON = str(_BRAND_DIR / "favicon-upper.svg")       # upper-half meerkat on a Dune tile, reads on light and dark sidebars
+FAVICON = str(_BRAND_DIR / "favicon-upper-180.png")
 
 
 def page_chrome(st):
     """Logo in the sidebar plus the Meerkat CSS. Call right after st.set_page_config on every page."""
     st.logo(ICON, size="large")
     st.html(CSS + PAGE_CSS)
+    st.html(ONCE_JS, unsafe_allow_javascript=True)
+
+
+# Switching pages keeps the same document, so this flag survives page changes and the wordmark only animates on load.
+ONCE_JS = ("<script>setTimeout(function () { document.documentElement.setAttribute('data-sc-loaded', ''); }, 1500);</script>")
 
 
 def hero_html(title, sub, eyebrow="Meerkat"):
@@ -647,6 +717,53 @@ def legend_html():
              ("linear-gradient(90deg,var(--ok),#fab428,var(--alert))", "Risk bar on top"))
     return _ui('<div class="sc-legend">' + "".join(
         f'<span><i style="--c:{c}"></i>{label}</span>' for c, label in items) + "</div>")
+
+
+
+# ---------------------------------------------------------------- lookout (analysing) and review progress
+_IMG_CACHE = {}
+
+
+def _img_src(name):
+    """A brand image as a data URL, so st.html can show it without a static file route."""
+    if name not in _IMG_CACHE:
+        _IMG_CACHE[name] = "data:image/svg+xml;base64," + base64.b64encode((_BRAND_DIR / name).read_bytes()).decode()
+    return _IMG_CACHE[name]
+
+
+def lookout_html():
+    """Shown while a clip is analysed: the meerkat keeps a lookout, turning to scan left and right."""
+    return _ui('<div class="sc-lookout"><div class="sc-scope"><div class="sc-turn"><span class="sc-beam"></span>'
+               f'<img src="{_img_src("meerkat-icon.svg")}" alt=""></div><span class="sc-ground"></span></div>'
+               '<div><p class="sc-eyebrow">On lookout</p><div class="sc-lt">Watching the clip for you'
+               '<span class="sc-dots"><i></i><i></i><i></i></span></div>'
+               '<div class="sc-muted">Finding each person and their pose, frame by frame. It all runs on this computer; '
+               'nothing is uploaded.</div></div></div>')
+
+
+# What the review choice under each event card shows (the stored values stay the same).
+REVIEW_CHOICE = {"Not reviewed": "To review", "Looks fine": ":material/check: Looks fine",
+                 "Concerning": ":material/flag: Concerning"}
+
+
+def review_progress_html(total, fine, concerning):
+    """Header of the flagged list: a ring that fills as moments get a human decision, then an all-done note."""
+    head = f'Flagged for review<span class="sc-sub">{total} moment{"s" if total != 1 else ""}</span>'
+    if not total:
+        return _ui(f'<div class="sc-rp"><div class="sc-rp-title">{head}</div></div>')
+    done = fine + concerning
+    pct = round(100 * done / total)
+    complete = done == total
+    centre = (f'<img src="{_img_src("meerkat-icon.svg")}" alt="">' if complete else f"<b>{done}</b>")
+    note = (f"All {total} reviewed" if complete else f"{done} of {total} reviewed")
+    split = " · ".join(x for x in (f"{fine} look fine" if fine else "", f"{concerning} concerning" if concerning else "") if x)
+    done_msg = ('<div class="sc-rp-done">Every flagged moment has a human decision. Flags are never verdicts; '
+                'you made the call.</div>' if complete else "")
+    return _ui(f'<div class="sc-rp{" sc-complete" if complete else ""}">'
+               f'<div class="sc-ring" style="--p:{pct}">'   # ring drawn in CSS (st.html strips SVG)
+               f'<span class="sc-ring-c">{centre}</span></div>'
+               f'<div><div class="sc-rp-title">{head}</div><div class="sc-rp-l"><b>{note}</b>'
+               f'{" · " + split if split else ""}</div></div></div>{done_msg}')
 
 
 def brand_chart(chart, height=None):
