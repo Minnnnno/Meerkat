@@ -13,6 +13,12 @@ from .rooms import point_in_zone, rect_points, zone_at, zone_points
 
 L_SH, R_SH, L_WR, R_WR = 5, 6, 9, 10
 WRISTS = (L_WR, R_WR)
+CORE = [0, 1, 2, 3, 4, L_SH, R_SH, *HIPS]   # head, shoulders, hips
+MIN_GROUP = 5            # real mode needs this many people in a shot, else it falls back to height
+HAND_TO_HAND = 0.4       # wrists this close (shoulder widths) = hands touching
+BODY_CLOSE = 0.5         # hand this close to the head or body is never excused as hand-to-hand
+HEADING_COS = 0.5        # within 60 degrees of the target counts as "towards"
+VEL_SECONDS = 1 / 15     # measure speed over this long, so thresholds mean the same at any frame stride
 
 
 # ---------------------------------------------------------------- helpers
@@ -28,13 +34,26 @@ def _smooth(a):
     return out
 
 
-def _velocity(pos, t):
-    """pos (K,2) -> velocity (K,2) per second, NaN where not computable."""
+def _velocity(pos, t, lag=1):
+    """pos (K,2) -> velocity (K,2) per second over the last `lag` samples, NaN where not computable."""
     v = np.full_like(pos, np.nan)
-    dt = np.diff(t)
+    if len(pos) <= lag:
+        return v
+    dt = t[lag:] - t[:-lag]
     dt[dt <= 0] = np.nan
-    v[1:] = (pos[1:] - pos[:-1]) / dt[:, None]
+    v[lag:] = (pos[lag:] - pos[:-lag]) / dt[:, None]
     return v
+
+
+def _core_box(tr):
+    """Box around head, shoulders and hips (K,4): where a strike would land, without arms and legs.
+
+    Falls back to the person box on frames where shoulders or hips are not visible.
+    """
+    pts = tr["kp"][:, CORE]
+    ok = ~np.isnan(tr["kp"][:, [L_SH, R_SH], 0]).all(axis=1) & ~np.isnan(tr["kp"][:, HIPS, 0]).all(axis=1)
+    box = np.concatenate([np.fmin.reduce(pts, axis=1), np.fmax.reduce(pts, axis=1)], axis=1)
+    return np.where(ok[:, None], box, tr["box"])
 
 
 def _box_dist(px, py, box):
@@ -63,7 +82,10 @@ def build_tracks(raw, cfg):
                 tracks[tid] = {"kp": np.full((K, 17, 2), np.nan), "box": np.full((K, 4), np.nan), "cols": []}
             if p.get("col"):
                 tracks[tid]["cols"].append(p["col"])
-            tracks[tid]["kp"][k] = clean_kp(p["kp"], cfg)   # legs need ankle_conf (hidden legs get guessed)
+            xy = clean_kp(p["kp"], cfg)   # legs need ankle_conf (hidden legs get guessed)
+            if p.get("conf", 1.0) < cfg["conf"]:
+                xy[:] = np.nan            # weak detection: keeps the ID going, but its pose is not evidence
+            tracks[tid]["kp"][k] = xy
             tracks[tid]["box"][k] = p["box"]
     for tr in tracks.values():
         tr["col"] = np.median(tr["cols"], axis=0).tolist() if tr["cols"] else None
@@ -78,6 +100,9 @@ def build_tracks(raw, cfg):
         mid = (tr["kp"][:, L_SH] + tr["kp"][:, R_SH]) / 2
         bc = np.stack([(tr["box"][:, 0] + tr["box"][:, 2]) / 2, (tr["box"][:, 1] + tr["box"][:, 3]) / 2], 1)
         tr["center"] = np.where(np.isnan(mid), bc, mid)
+        # For measuring movement, never mix the two: switching between them looks like a violent jolt
+        seen = ~np.isnan(mid[:, 0])
+        tr["motion"] = mid if seen.sum() >= 0.5 * tr["present"].sum() else bc
         dt = np.median(np.diff(t)) if K > 1 else 0.033
         tr["seconds"] = float(tr["present"].sum() * dt)
         tr["good"] = _good_samples(tr, raw["video"]["width"], raw["video"]["height"])
@@ -103,21 +128,60 @@ def _good_samples(tr, W, H):
     return good
 
 
-def assign_roles(tracks, cfg, overrides=None, staff=None):
-    """Adult / child per track, and the horizon. A staff uniform colour, if set, decides. Otherwise tracks seen
-    whole often enough are compared by size corrected for distance (live.person_size, with a horizon learnt from
-    the whole clip); others by plain median box height."""
+def _body_sizes(tracks, frames):
+    """Each person's body size relative to a typical person at the same place in the picture.
+
+    Uses torso, arm and leg lengths as well as height, so sitting down does not make an adult
+    look small, and allows for people further away (higher in the picture) looking smaller.
+    Each camera shot is measured separately. Assumes most people in view are children.
+    """
+    shot = np.array([f.get("shot", 0) for f in frames])
+    groups = {}
+    for tid, tr in tracks.items():
+        kp = tr["kp"]
+        def d(a, b): return np.linalg.norm(kp[:, a] - kp[:, b], axis=1)
+        torso = np.linalg.norm((kp[:, L_SH] + kp[:, R_SH] - kp[:, 11] - kp[:, 12]) / 2, axis=1)
+        parts = [torso, np.fmax(d(5, 7), d(6, 8)), np.fmax(d(5, 7) + d(7, 9), d(6, 8) + d(8, 10)),
+                 np.fmax(d(11, 13) + d(13, 15), d(12, 14) + d(14, 16))]
+        # 75th percentile: limbs look shorter when they point at the camera, never longer
+        lengths = [np.nanpercentile(p, 75) if np.isfinite(p).sum() > 5 else np.nan for p in parts]
+        s = shot[np.argmax(tr["present"])]
+        groups.setdefault(s, []).append((tid, _nanmed(tr["box"][:, 3]), lengths + [tr["height"]]))
+    out = {}
+    for people in groups.values():
+        ids, foot, parts = zip(*people)
+        if len(ids) < MIN_GROUP:
+            continue
+        foot, parts = np.array(foot), np.array(parts)
+        typical = np.array([_nanmed(col) for col in parts.T])
+        size = np.array([_nanmed(row) for row in parts / typical])
+        i, j = np.triu_indices(len(ids), 1)
+        far = np.abs(foot[i] - foot[j]) > 0.1 * np.median(parts[:, -1])
+        slope = max(0.0, _nanmed((size[i] - size[j])[far] / (foot[i] - foot[j])[far], 0.0))
+        expected = np.maximum(slope * foot + np.median(size - slope * foot), 0.3)
+        out.update(zip(ids, (size / expected).tolist()))
+    return out
+
+
+def assign_roles(tracks, cfg, overrides=None, staff=None, frames=()):
+    """Adult / child per track, and the horizon. A staff uniform colour, if set, decides. Next, in "real" role
+    mode, body size against others at the same place (_body_sizes). Otherwise tracks seen whole often enough are
+    compared by size corrected for distance (live.person_size, with a horizon learnt from the whole clip), and
+    the rest by plain median box height."""
     overrides = overrides or {}
     valid = {k: v for k, v in tracks.items() if v["seconds"] >= cfg["min_track_seconds"]}
     horizon = fit_horizon([v["good"] for v in valid.values()], cfg["role_min_frames"])
     sizes = {k: person_size(v["good"], horizon, cfg["role_min_frames"]) for k, v in valid.items()}
     ref_size = max((s for s in sizes.values() if s is not None), default=None)
     ref_height = max((v["height"] for v in valid.values()), default=1.0)
+    body = _body_sizes(valid, frames) if cfg["role_mode"] == "real" else {}
     roles = {}
     for tid, tr in tracks.items():
         basis = "size" if sizes.get(tid) is not None else "height"
         ratio = sizes[tid] / ref_size if basis == "size" else tr["height"] / ref_height
         role = "ignored" if tid not in valid else ("child" if ratio < cfg["child_ratio"] else "adult")
+        if tid in body:
+            role, basis = ("adult" if body[tid] >= cfg["adult_size"] else "child"), "body"
         if staff and tr.get("col") and tid in valid:       # staff uniform set: colour decides
             near = min(colour_distance(tr["col"], s) for s in staff)
             role, basis = ("adult" if near <= cfg["staff_colour_tol"] else "child"), "colour"
@@ -125,6 +189,7 @@ def assign_roles(tracks, cfg, overrides=None, staff=None):
         if str(tid) in overrides or tid in overrides:
             role = overrides.get(str(tid), overrides.get(tid))
         roles[tid] = {"role": role, "auto": auto, "height_ratio": round(ratio, 2), "basis": basis,
+                      "size_ratio": round(body[tid], 2) if tid in body else None,
                       "seconds": round(tr["seconds"], 1), "overridden": role != auto}
     return roles, horizon
 
@@ -150,16 +215,10 @@ def _hand_to_hand(wrist, child, k, sw, c_after, cfg):
     return bool(np.any(gaps <= cfg["hand_meet"])) and c_after < 2 * cfg["disp_speed"]
 
 
-def _real_strike(wrist, child, k, speed, sw, c_after, n_wind, cfg):
-    """Separate a swing from a pat, a high five or a tracking jump."""
+def _wound_up(wrist, k, sw, n_wind, cfg):
+    """The hand travelled some distance just before, so this is a swing, not a pat or a fidget."""
     before = np.linalg.norm(wrist[max(0, k - n_wind):k] - wrist[k], axis=1)
-    if not np.any(before >= cfg["strike_travel"] * sw):          # no wind-up: pat or fidget
-        return False
-    if _hand_to_hand(wrist, child, k, sw, c_after, cfg):
-        return False
-    if c_after >= cfg["disp_speed"]:
-        return True
-    return cfg["hard_speed"] <= speed <= cfg["glitch_speed"]
+    return bool(np.any(before >= cfg["strike_travel"] * sw))
 
 
 # ---------------------------------------------------------------- named room zones
@@ -200,6 +259,21 @@ def _zone_of(tracks, pair, k, t, info, cfg, room_zones):
 
 
 # ---------------------------------------------------------------- scoring
+def _heading_to(pos, step, target, k, lag):
+    """True if the wrist moved mostly towards the target on at least two samples in a row.
+
+    One-sample jumps are usually keypoint jitter, and a hand moving away is not a strike.
+    """
+    n = max(2, lag)
+    if k < n:
+        return False
+    start, move = pos[k - n], pos[k] - pos[k - n]
+    aim = target[k] - start
+    if np.isnan(move).any() or np.dot(move, aim) < HEADING_COS * np.linalg.norm(move) * np.linalg.norm(aim):
+        return False
+    return bool((step[k - 1:k + 1] @ aim > 0).all())      # NaN compares False
+
+
 def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
     """staff: uniform colours that mark adults.
     zones: furniture tops for climbing ([x1, y1, x2, y2] fractions).
@@ -207,7 +281,7 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
     """
     t, tracks = build_tracks(raw, cfg)
     K = len(t)
-    roles, horizon = assign_roles(tracks, cfg, overrides, staff)
+    roles, horizon = assign_roles(tracks, cfg, overrides, staff, raw["frames"])
     adults = [i for i, r in roles.items() if r["role"] == "adult"]
     children = [i for i, r in roles.items() if r["role"] == "child"]
 
@@ -217,6 +291,9 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
     n_wind = max(1, math.ceil(cfg["wind_window"] / dt))
     n_shake = max(4, math.ceil(cfg["shake_window"] / dt))
 
+    lag = max(1, round(VEL_SECONDS / dt))
+
+    hits = []                                             # (k, score, kind, actor, target)
     risk = np.zeros(K)
     rtype = [""] * K
     rpair = [None] * K
@@ -224,14 +301,20 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
 
     def bump(k, score, kind, a, c):
         score = float(min(100, score))
+        hits.append((k, score, kind, int(a), int(c)))
         if score > risk[k]:
             risk[k], rtype[k], rpair[k] = score, kind, (int(a), int(c))
 
     for a in adults + (children if cfg["child_child"] else []):
         A = tracks[a]
+        # Children play fast and close together, so their movements must be clearly stronger to count
+        strict = cfg["child_child_factor"] if roles[a]["role"] == "child" else 1.0
+        strike_speed, push_speed, yank_speed = (cfg[n] * strict for n in ("strike_speed", "push_speed", "yank_speed"))
+        shake_amp = cfg["shake_amp"] * strict
         sw = A["sw"]
         wpos = {w: A["kp"][:, w] for w in WRISTS}
-        wvel = {w: _velocity(wpos[w], t) / sw for w in WRISTS}
+        wvel = {w: _velocity(wpos[w], t, lag) / sw for w in WRISTS}
+        wstep = {w: _velocity(wpos[w], t) for w in WRISTS}    # single-sample movement
         wspd = {w: np.hypot(*wvel[w].T) for w in WRISTS}
         with np.errstate(all="ignore"):
             import warnings
@@ -247,9 +330,14 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
             both = A["present"] & C["present"]
             if not both.any():
                 continue
-            cvel = _velocity(C["center"], t) / ch            # child body-heights / s
+            cvel = _velocity(C["motion"], t, lag) / ch            # child body-heights / s
             cspd = np.hypot(*cvel.T)
             dist = {w: _box_dist(wpos[w][:, 0], wpos[w][:, 1], C["box"]) / sw for w in WRISTS}
+            core = _core_box(C)
+            core_mid = (core[:, :2] + core[:, 2:]) / 2
+            cdist = {w: _box_dist(wpos[w][:, 0], wpos[w][:, 1], core) / sw for w in WRISTS}
+            hands = {w: np.fmin(*(np.linalg.norm(wpos[w] - C["kp"][:, cw], axis=1) for cw in WRISTS)) / sw
+                     for w in WRISTS}                     # adult wrist to nearest child wrist
             dmin = np.fmin(dist[L_WR], dist[R_WR])
             contact = (dmin <= cfg["contact_margin"]) & both
             away = C["center"] - A["center"]                  # direction adult -> child
@@ -276,13 +364,19 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
                     to_child_n = to_child / (np.linalg.norm(to_child) + 1e-6)
                     v_dir = float(np.dot(wvel[w][k], to_child_n)) if not np.isnan(wvel[w][k]).any() else 0.0
 
-                    # Strike: fast wrist that stops suddenly at the child
-                    if s >= cfg["strike_speed"]:
-                        after = wspd[w][k + 1:k + 1 + n_stop]
+                    # Strike: fast wrist, heading for the head or body, that stops suddenly there
+                    if s >= strike_speed and _heading_to(wpos[w], wstep[w], core_mid, k, lag):
+                        end = k + 1 + n_stop
+                        after = wspd[w][k + 1:end]
                         after = after[~np.isnan(after)]
+                        reach = np.fmin.reduce(cdist[w][k:end])
+                        # Palm to palm, away from the body: high five, clap or handshake. A hand that also
+                        # gets close to the body still counts, so a child shielding themselves is not ignored.
+                        greeting = np.fmin.reduce(hands[w][k:end]) <= HAND_TO_HAND and reach > BODY_CLOSE
                         if len(after) and after.min() <= s * (1 - cfg["stop_drop"]) \
-                                and _real_strike(wpos[w], C, k, s, sw, c_after, n_wind, cfg):
-                            sc = 50 + 30 * np.clip((s - cfg["strike_speed"]) / cfg["strike_speed"], 0, 1)
+                                and reach <= cfg["strike_margin"] and not greeting \
+                                and _wound_up(wpos[w], k, sw, n_wind, cfg):
+                            sc = 60 + 20 * np.clip((s - strike_speed) / strike_speed, 0, 1)
                             if c_after >= cfg["disp_speed"]:
                                 sc += 20
                             bump(k, sc, "strike", a, c)
@@ -291,20 +385,20 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
                     if v_dir >= cfg["push_speed"] and c_after >= cfg["disp_speed"] and c_dir > 0 \
                             and not _hand_to_hand(wpos[w], C, k, sw, c_after, cfg):
                         sc = 55 + 25 * np.clip(c_after / cfg["disp_speed"] - 1, 0, 1) \
-                            + 20 * np.clip(v_dir / cfg["push_speed"] - 1, 0, 1)
+                            + 20 * np.clip(v_dir / push_speed - 1, 0, 1)
                         bump(k, sc, "push", a, c)
 
                     # Yank / drag: hand on child, wrist moves away, child pulled towards adult fast
-                    if contact[k] and -v_dir >= cfg["yank_speed"] and c_after >= cfg["disp_speed"] and c_dir < 0:
+                    if contact[k] and -v_dir >= yank_speed and c_after >= cfg["disp_speed"] and c_dir < 0:
                         sc = 55 + 25 * np.clip(c_after / cfg["disp_speed"] - 1, 0, 1) \
-                            + 20 * np.clip(-v_dir / cfg["yank_speed"] - 1, 0, 1)
+                            + 20 * np.clip(-v_dir / yank_speed - 1, 0, 1)
                         bump(k, sc, "yank", a, c)
 
                 # Shake: adult holding child while child's upper body oscillates 2-7 Hz
                 if k >= n_shake:
                     win = slice(k - n_shake + 1, k + 1)
                     if contact[win].mean() >= cfg["shake_contact_frac"]:
-                        sig = C["center"][win]
+                        sig = C["motion"][win]
                         good = ~np.isnan(sig[:, 0])
                         if good.mean() >= 0.7:
                             tt = t[win][good]
@@ -313,7 +407,7 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
                                 y = sig[good, ax]
                                 y = y - np.polyval(np.polyfit(tt, y, 1), tt)
                                 amp = float(np.std(y)) / ch
-                                band = 0.3 * cfg["shake_amp"] * ch
+                                band = 0.3 * shake_amp * ch
                                 sgn = np.sign(np.where(np.abs(y) < band, 0, y))
                                 sgn = sgn[sgn != 0]
                                 cross = int(np.sum(sgn[1:] != sgn[:-1])) if len(sgn) > 1 else 0
@@ -321,37 +415,33 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
                                 hz = cross / (2 * dur)
                                 if amp > best[1] and cfg["shake_min_hz"] <= hz <= cfg["shake_max_hz"]:
                                     best = (hz, amp)
-                            if best[1] >= cfg["shake_amp"]:
-                                sc = 60 + 40 * np.clip((best[1] / cfg["shake_amp"] - 1) / 2, 0, 1)
+                            if best[1] >= shake_amp:
+                                sc = 60 + 40 * np.clip((best[1] / shake_amp - 1) / 2, 0, 1)
                                 bump(k, sc, "shake", a, c)
 
     # Standing on furniture: kept separate so it cannot swallow a contact event
-    c_risk = np.zeros(K)
-    c_type = [""] * K
-    c_pair = [None] * K
+    c_hits = []
     n_climb = max(1, math.ceil(cfg["climb_seconds"] / dt))
-    climb_events = []                           # one set per person, so climbers don't hide each other
     surfaces = [rect_points(z) for z in zones or []]
     surfaces += [zone_points(z) for z in room_zones or [] if z.get("no_standing")]
     for p, r in roles.items():
         if not surfaces or r["role"] == "ignored":
             continue
         on = _on_surface(tracks[p], surfaces, raw["video"])
-        mine = np.zeros(K)
         for k in range(n_climb - 1, K):
             win = slice(k - n_climb + 1, k + 1)
             if on[k] and on[win].mean() >= 0.8:
                 for j in np.arange(win.start, win.stop)[on[win]]:
-                    mine[j] = c_risk[j] = 75.0
-                    c_type[j], c_pair[j] = "climb", (int(p), None)
-        climb_events += _events(t, mine, ["climb"] * K, [(int(p), None)] * K, raw, cfg)
+                    c_hits.append((int(j), 75.0, "climb", int(p), None))
 
-    events = _events(t, risk, rtype, rpair, raw, cfg) + climb_events
+
+    events = _events(t, hits, raw, cfg, roles, cfg["max_event_seconds"]) + _events(t, c_hits, raw, cfg, roles)
     events.sort(key=lambda e: e["start"])
     for n, e in enumerate(events, 1):
         e["id"] = n
-    for k in np.where(c_risk > risk)[0]:
-        risk[k], rtype[k], rpair[k] = c_risk[k], c_type[k], c_pair[k]
+    for k, score, kind, p, _ in c_hits:
+        if score > risk[k]:
+            risk[k], rtype[k], rpair[k] = score, kind, (p, None)
     info = raw["video"]
     for e in events:
         k = int(np.argmin(np.abs(t - e["peak_t"])))
@@ -373,25 +463,38 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
     }
 
 
-def _events(t, risk, rtype, rpair, raw, cfg):
-    hot = np.where(risk >= cfg["alert_threshold"])[0]
-    if not len(hot):
-        return []
-    groups, cur = [], [hot[0]]
-    for k in hot[1:]:
-        if t[k] - t[cur[-1]] <= cfg["merge_gap"]:
-            cur.append(k)
-        else:
-            groups.append(cur)
-            cur = [k]
-    groups.append(cur)
+def _events(t, hits, raw, cfg, roles, max_seconds=math.inf):
+    """Group alerts into events, separately for each pair of people.
+
+    One movement counts once, against its most likely target. Two children fighting are one
+    event, whoever moves; an adult and a child are kept by direction. No event runs longer
+    than max_seconds, so every event is a short clip a person can actually review.
+    """
+    moves = {}                                            # (frame, actor) -> strongest alert
+    for k, score, kind, a, c in hits:
+        if score >= cfg["alert_threshold"] and score > moves.get((k, a), (0,))[0]:
+            moves[k, a] = (score, kind, a, c)
+    pairs = {}
+    for (k, a), hit in moves.items():
+        c = hit[3]
+        mutual = c is not None and roles[a]["role"] == roles[c]["role"] == "child"
+        best = pairs.setdefault((min(a, c), max(a, c)) if mutual else (a, c), {})
+        if k not in best or hit[0] > best[k][0]:
+            best[k] = hit
     out = []
-    for n, g in enumerate(groups, 1):
-        peak = max(g, key=lambda k: risk[k])
-        out.append({
-            "id": n, "start": round(float(t[g[0]]), 2), "end": round(float(t[g[-1]]), 2),
-            "peak_t": round(float(t[peak]), 2), "risk": round(float(risk[peak]), 1),
-            "type": rtype[peak], "actor": rpair[peak][0], "target": rpair[peak][1],
-            "frame": int(raw["frames"][peak]["i"]),
-        })
+    for best in pairs.values():
+        groups = []
+        for k in sorted(best):
+            if groups and t[k] - t[groups[-1][-1]] <= cfg["merge_gap"] and t[k] - t[groups[-1][0]] <= max_seconds:
+                groups[-1].append(k)
+            else:
+                groups.append([k])
+        for g in groups:
+            peak = max(g, key=lambda k: best[k][0])
+            score, kind, a, c = best[peak]
+            out.append({
+                "id": 0, "start": round(float(t[g[0]]), 2), "end": round(float(t[g[-1]]), 2),
+                "peak_t": round(float(t[peak]), 2), "risk": round(score, 1),
+                "type": kind, "actor": a, "target": c, "frame": int(raw["frames"][peak]["i"]),
+            })
     return out

@@ -5,14 +5,17 @@ DEFAULTS = {
     "model": "yolov8n-pose.pt",   # yolov8s-pose.pt is more accurate but slower
     "conf": 0.35,                  # person detection confidence
     "imgsz": 960,                  # 640 misses small or distant people (e.g. someone up on a table)
-    "frame_stride": 2,             # analyse every Nth frame (2 = half the frames)
+    "frame_stride": 1,             # analyse every Nth frame (2 = twice as fast, but misses quick strikes)
     "max_seconds": 300,            # stop after this much video (keeps tests quick)
     "kp_conf": 0.3,                # ignore keypoints below this confidence
     "ankle_conf": 0.5,             # ...but knees and ankles need this much (the model guesses hidden legs at 0.3-0.5)
     "smooth": 0,                   # 1 = light smoothing of keypoints (reduces jitter, weakens shake detection)
 
     # --- Adult / child roles ---
-    "child_ratio": 0.75,           # track is a CHILD if its height < 75% of the tallest person
+    "role_mode": "staged",         # "staged" = shorter is the child, allowing for distance when seen whole
+                                   # "real" = compare body size with others at the same distance (real classrooms)
+    "adult_size": 1.2,             # real mode: ADULT if body is 1.2x the typical person at that spot
+    "child_ratio": 0.75,           # staged mode: CHILD if height < 75% of the tallest person
     "staff_colour_tol": 30.0,      # if a staff uniform colour is set: how close a shirt must be to count as staff
     "min_track_seconds": 0.5,      # ignore tracks shorter than this (flicker)
 
@@ -24,10 +27,9 @@ DEFAULTS = {
     "stop_window": 0.3,            # seconds after the peak to look for a sudden stop
     "stop_drop": 0.6,              # speed must fall by 60% within stop_window
 
+    "strike_margin": 1.0,          # wrist must get within 1 shoulder-width of the child's head or body
     "strike_travel": 1.5,          # wind-up: hand must travel this many shoulder widths first (filters pats)
     "wind_window": 0.4,            # seconds before the peak in which that travel is measured
-    "hard_speed": 20.0,            # this fast counts even if the child is not seen to jolt
-    "glitch_speed": 30.0,          # without a jolt, faster than this is treated as a tracking jump
     "hand_meet": 0.5,              # hands this close (shoulder widths) at the stop = high five / hand game
 
     # --- Push / yank (slower than a strike; confirmed by the child being jolted) ---
@@ -47,13 +49,15 @@ DEFAULTS = {
 
     # --- Child to child ---
     "child_child": 1,              # 1 = also check one child's movements towards another child
+    "child_child_factor": 2.0,     # a child's movements must be 2x stronger than an adult's to be flagged
 
     # --- Standing on furniture (only inside zones marked for that video) ---
     "climb_seconds": 0.7,          # feet must stay on the marked surface this long
 
     # --- Alerts ---
     "alert_threshold": 60,         # risk score (0-100) that creates an event
-    "merge_gap": 1.5,              # merge events closer than this many seconds
+    "merge_gap": 1.0,              # merge alerts for the same two people closer than this many seconds
+    "max_event_seconds": 10.0,     # split contact events longer than this, so each is a short clip
 
     # --- Live view ---
     "zone_hold": 0.5,              # a person must stay this many seconds in a new zone before it counts

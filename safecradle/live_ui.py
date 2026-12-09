@@ -393,7 +393,7 @@ def role_row_html(tid, r):
     """One row of the main page's 'People and roles' tab: the current role as a chip, then the details."""
     role = r["role"]
     colour = ROLE_COLOUR.get(role, "var(--unsure)")
-    how = "seen whole" if r.get("basis") == "size" else "height only"   # results saved before have no basis
+    how = {"size": "seen whole", "body": "body size", "colour": "shirt colour"}.get(r.get("basis"), "height only")
     manual = " · <b>changed by hand</b>" if r.get("overridden") else ""
     return _ui(f'<div class="sc-top" style="display:flex;gap:8px;align-items:center;padding-top:6px">'
                f'<span class="sc-id">ID {escape(str(tid))}</span><span class="sc-chip" style="--c:{colour}">{escape(role)}</span>'
