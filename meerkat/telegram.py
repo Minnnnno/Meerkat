@@ -39,7 +39,8 @@ def read_env(path=ENV_FILE):
     """KEY=value lines from .env (no extra packages needed). Real environment variables win."""
     values = {}
     if path.is_file():
-        for line in path.read_text(encoding="utf-8").splitlines():
+        # utf-8-sig: PowerShell and Notepad may start the file with a BOM
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 key, value = line.split("=", 1)

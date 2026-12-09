@@ -134,37 +134,113 @@ Faces are blurred (pixelated) by default, everywhere the app shows or saves a pi
 - **Limits:** a person the model does not detect at all (very small, mostly hidden, unusual pose) is not blurred; in the video this is the same person who would also get no box or role. Room snapshots saved before blurring was added are not blurred: take the picture again on Room setup and save.
 
 ## 2e. Telegram alerts
-Live view and the dashboard's Camera tab can send each new alert to Telegram as a short text message, e.g.
-"Meerkat: Out of bounds / Child 3 in Kitchen / Room K1 · 14:02". No pictures are sent.
+Live view and the dashboard's Camera tab can send each new alert to a Telegram chat as a short text message:
+```
+Meerkat: Out of bounds
+Child 3 in Kitchen
+Room K1 · 14:02
+```
+No pictures are sent. Until the steps below are done, nothing is sent and the app works as before.
 
-1. In Telegram, message **@BotFather**, send `/newbot` and follow the steps. It gives you a bot token.
-2. Create a file called `.env` in this folder (it is never uploaded to GitHub) containing
-   `TELEGRAM_BOT_TOKEN=<your token>`.
-3. Send your bot any message (or add it to a staff group and post there), then run
-   `python -m meerkat.telegram --find-chat` and add the line it prints (`TELEGRAM_CHAT_ID=...`) to `.env`.
-4. `python -m meerkat.telegram --test` sends a test message. Restart the app.
+**1. Create the bot** (on your phone or desktop Telegram)
+1. Search for **@BotFather** (it has a blue tick) and open the chat.
+2. Send `/newbot`.
+3. Give it a display name, e.g. `Meerkat Alerts`.
+4. Give it a username ending in `bot`, e.g. `meerkat_k1_bot`. It must not already be taken.
+5. BotFather replies with a **token** like `1234567890:AAH...`. Treat it like a password: anyone with it can send
+   messages as your bot. If it leaks, send `/revoke` to BotFather to get a new one.
 
-Live view has a **Telegram alerts** switch. A burst of alerts is sent as one message. Anything sent is stored on
-Telegram's servers, so use a private chat or a staff-only group.
+**2. Save the token** in a file called `.env` in this folder (next to `app.py`). `.env` is in `.gitignore`, so it is
+never uploaded to GitHub. In PowerShell, in this folder:
+```
+Set-Content .env "TELEGRAM_BOT_TOKEN=1234567890:AAH..." -Encoding utf8
+```
+On a Mac: `echo "TELEGRAM_BOT_TOKEN=1234567890:AAH..." > .env`
+
+**3. Choose where alerts go**
+- **Just you:** open your bot in Telegram (search its username), press **Start** and send it any message.
+- **A staff group:** add the bot to the group, then send `/start@your_bot_username` in the group. (Bots in groups only
+  see commands, so a plain "hi" is not enough.)
+
+**4. Find the chat ID.** With the virtual environment active (`.venv\Scripts\activate`):
+```
+python -m meerkat.telegram --find-chat
+```
+It prints a line such as `TELEGRAM_CHAT_ID=123456789    (Ms Tan)`. Group IDs start with a minus sign. Add that line to
+`.env`, so it has both lines:
+```
+TELEGRAM_BOT_TOKEN=1234567890:AAH...
+TELEGRAM_CHAT_ID=123456789
+```
+
+**5. Test it**
+```
+python -m meerkat.telegram --test
+```
+You should get "Meerkat: test message" in Telegram. Then restart the app (and `python dashboard/server.py`, if it was
+running). Live view's **Telegram alerts** switch is now on; switch it off to pause messages.
+
+**If it does not work**
+- *No TELEGRAM_BOT_TOKEN:* `.env` is missing, in the wrong folder or misspelt. It must be named exactly `.env`
+  (not `.env.txt`).
+- *No messages yet* from `--find-chat`: send the bot a message (step 3) and run it again within a day.
+- *HTTP 401 Unauthorized:* the token is wrong or was revoked. Copy it again from BotFather.
+- *HTTP 400 chat not found* or *HTTP 403:* the chat ID is wrong, or the bot was never started in that chat (a bot cannot
+  message someone first) or was removed from the group.
+- A burst of alerts arrives as one message, so Telegram does not slow the bot down.
+
+Anything sent is stored on Telegram's servers. Use a private chat or a staff-only group.
 
 ## 2f. Demo day: a public link to this laptop
-A free Cloudflare quick tunnel gives the running app a public https link, e.g. for judges' phones. Everything
-still runs on this laptop, so the link only works while the app and the tunnel are running.
+A free Cloudflare quick tunnel gives the running app a public https link, e.g. for judges' phones. No account is
+needed. Everything still runs on this laptop, so the link only works while the laptop, the app and the tunnel are
+all running.
 
-Install once: `winget install Cloudflare.cloudflared` (Windows) or `brew install cloudflared` (Mac). Then, in two
-terminals:
+**1. Install cloudflared** (once)
+- Windows: `winget install Cloudflare.cloudflared`, then **close and reopen** the terminal so it is found.
+- Mac: `brew install cloudflared`
+
+Check with `cloudflared --version`.
+
+**2. Start the app** in a terminal, in this folder:
 ```
+.venv\Scripts\activate
 streamlit run app.py --server.address 127.0.0.1
+```
+(Mac: `source .venv/bin/activate`.) `--server.address 127.0.0.1` keeps the app off the local Wi-Fi, so the tunnel is
+the only way in from another device. Leave this terminal open.
+
+**3. Start the tunnel** in a second terminal:
+```
 cloudflared tunnel --url http://localhost:8501
 ```
-The second prints a link ending in `trycloudflare.com`: share that one. It changes every time you start the
-tunnel. `--server.address 127.0.0.1` keeps the app off the local Wi-Fi; the tunnel is the only way in.
+After a few seconds it prints a box with a link ending in `trycloudflare.com`. That is the public link. Leave this
+terminal open too.
 
+**4. Check it** on your phone using mobile data (not the laptop's Wi-Fi), so you see what judges will see. The first
+analysis takes a while because the pose model loads.
+
+**5. Share it** only with the judges, e.g. as a QR code. The link is new every time you start the tunnel, so create
+it just before you present.
+
+**6. Stop it** after the demo: press **Ctrl+C** in the tunnel terminal. The link stops working straight away.
+Press Ctrl+C in the app terminal to stop the app.
+
+**Keep in mind**
 - **Anyone with the link can use the whole app,** including Live view, which can open this laptop's webcam. Use
-  staged clips only, keep face blur on, share the link only with the judges, and press Ctrl+C on the tunnel after
-  the demo.
-- The wrist view and the dashboard stay on this laptop (`localhost`); show those from the laptop screen.
-- Venue Wi-Fi can block tunnels: test there beforehand, and keep the app open locally as a backup.
+  staged clips only, keep face blur on, and stop the tunnel when you are done.
+- The wrist view and the dashboard stay on this laptop (`localhost`). Show those from the laptop's screen.
+- If the laptop sleeps, the link stops working. Keep it plugged in and set to stay awake.
+
+**If it does not work**
+- *cloudflared is not recognized:* open a new terminal after installing. Or run it by its full path:
+  `& "C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --url http://localhost:8501`
+- *The link shows a Cloudflare error page (502 or 1033):* the app is not running, or not on port 8501. Check the app
+  terminal says `URL: http://127.0.0.1:8501`.
+- *No link appears, or it never loads:* the network may block tunnels (common on venue and school Wi-Fi). Try your
+  phone's hotspot, and keep the app open on the laptop as a backup.
+- *Port 8501 is already in use:* another copy of the app is running. Close it, or start with `--server.port 8502` and
+  tunnel to `http://localhost:8502`.
 
 ## 3. Command line (handy with Claude Code)
 ```

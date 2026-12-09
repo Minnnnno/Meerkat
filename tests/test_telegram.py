@@ -84,6 +84,8 @@ def test_env_file_is_read(tmp_path, monkeypatch):
     env = tmp_path / ".env"
     env.write_text("# comment\nTELEGRAM_BOT_TOKEN=abc:123\nTELEGRAM_CHAT_ID='99'\n")
     assert telegram.read_env(env) == {"TELEGRAM_BOT_TOKEN": "abc:123", "TELEGRAM_CHAT_ID": "99"}
+    env.write_text("TELEGRAM_BOT_TOKEN=abc:123\n", encoding="utf-8-sig")     # as PowerShell's Set-Content writes it
+    assert telegram.read_env(env)["TELEGRAM_BOT_TOKEN"] == "abc:123"
 
 
 def test_live_session_sends_new_alerts(monkeypatch):
