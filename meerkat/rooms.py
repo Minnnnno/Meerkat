@@ -245,6 +245,18 @@ def list_rooms(root=ROOMS_DIR):
     return sorted(_room_files(root))
 
 
+def room_for_clip(filename, root=ROOMS_DIR):
+    """The room drawn for a video clip: the one saved with source "clip <file name>", else the one named like
+    the file, with or without its extension (case ignored). None if no room matches."""
+    name = Path(str(filename)).name
+    files = _room_files(root)
+    for room, js in files.items():
+        if _read(js).get("source") == f"clip {name}":
+            return room
+    names = {name.strip().lower(), Path(name).stem.strip().lower()}
+    return next((room for room in files if room.lower() in names), None)
+
+
 def room_paths(name, root=ROOMS_DIR):
     """A room's .json and .jpg files. Rooms are found by their saved name, so two names that make the
     same file name ('Room 2' / 'Room_2', or names in other scripts) never overwrite each other."""

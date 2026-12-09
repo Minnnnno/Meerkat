@@ -14,7 +14,7 @@ from meerkat.pipeline import (clear_staff, get_raw, load_staff, room_zones_for, 
                                  save_staff_from)
 from meerkat import wrist
 from meerkat.render import render
-from meerkat.rooms import list_rooms
+from meerkat.rooms import list_rooms, room_for_clip
 
 st.set_page_config(page_title="Meerkat · Clip review", page_icon=ui.FAVICON, layout="wide")
 UPLOADS = Path("uploads"); UPLOADS.mkdir(exist_ok=True)
@@ -84,16 +84,29 @@ with st.sidebar:
 
 # ------------------------------------------------------------ choose video
 st.html(ui.section_html("Choose a clip", "upload one, or pick from the videos/ folder"))
+def match_room(key):
+    """A clip was chosen: pick the room drawn for it (see rooms.room_for_clip), or None if there is none."""
+    clip = ss.get(key)
+    clip = getattr(clip, "name", clip)            # an upload, or a file name from the videos/ list
+    room = room_for_clip(clip) if clip and clip != "—" else None
+    ss.room_pick = room or "None"
+
+
 c1, c2 = st.columns([3, 2])
 with c1:
-    up = st.file_uploader("Upload a CCTV-style video", type=["mp4", "mov", "avi", "mkv", "m4v"])
+    up = st.file_uploader("Upload a CCTV-style video", type=["mp4", "mov", "avi", "mkv", "m4v"],
+                          key="upload", on_change=match_room, args=("upload",))
 with c2:
     existing = sorted(p.name for p in VIDEOS.iterdir() if p.suffix.lower() in {".mp4", ".mov", ".avi", ".mkv", ".m4v"})
-    pick = st.selectbox("...or pick from the videos/ folder", ["—"] + existing)
+    pick = st.selectbox("...or pick from the videos/ folder", ["—"] + existing,
+                        key="video_pick", on_change=match_room, args=("video_pick",))
     rooms = list_rooms()
-    room_pick = st.selectbox("Room zones (named areas)", ["None"] + rooms,
+    if ss.get("room_pick") not in ["None"] + rooms:   # first visit, or the room was deleted
+        ss.room_pick = "None"
+    room_pick = st.selectbox("Room zones (named areas)", ["None"] + rooms, key="room_pick",
                              help="Zones drawn on the Room setup page. Each flagged event says which zone it "
-                                  "happened in. Use a room drawn on the same camera view as this video.")
+                                  "happened in. Use a room drawn on the same camera view as this video. Picking a clip "
+                                  "picks the room drawn for it, if there is one.")
     if not rooms:
         st.caption("No rooms yet: draw named zones on the **Room setup** page (sidebar).")
     st.caption("Climbing is only flagged for furniture marked **No standing** in the chosen room.")

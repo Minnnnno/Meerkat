@@ -6,7 +6,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from meerkat.rooms import (clean_zones, coverage, distance_to_zone, find_overlaps, grab_frame, list_rooms,  # noqa: E402
                               load_room, load_snapshot, overlap_area, point_in_zone, polygon_area, rect_points,
-                              safe_name, save_room, shape_mismatch, zone_at)
+                              room_for_clip, safe_name, save_room, shape_mismatch, zone_at)
 
 ZONES = [{"id": "a", "name": "Whole room", "rect": [0, 0, 1, 1]},
          {"id": "b", "name": "Reading corner", "rect": [0.1, 0.5, 0.3, 0.9]},
@@ -103,6 +103,17 @@ def test_save_load_round_trip(tmp_path):
     assert load_snapshot("Room 2", tmp_path).shape == snap.shape
     assert load_room("Nope", tmp_path) is None
     assert list_rooms(tmp_path / "missing") == []
+
+
+def test_room_for_clip(tmp_path):
+    save_room("Distracted", ZONES, source="clip Child Walking out Demo.mp4", root=tmp_path)
+    save_room("walking out looking", ZONES, source="webcam 0", root=tmp_path)
+    assert room_for_clip("Child Walking out Demo.mp4", tmp_path) == "Distracted"            # by saved source
+    assert room_for_clip("videos/Child Walking out Demo.mp4", tmp_path) == "Distracted"
+    assert room_for_clip("Walking Out Looking.mp4", tmp_path) == "walking out looking"     # by name
+    save_room("Child on desk demo.mp4", ZONES, root=tmp_path)
+    assert room_for_clip("Child on desk demo.mp4", tmp_path) == "Child on desk demo.mp4"    # named like the file
+    assert room_for_clip("other.mp4", tmp_path) is None
 
 
 def test_similar_names_do_not_overwrite(tmp_path):
