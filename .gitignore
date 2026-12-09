@@ -6,6 +6,8 @@ runs/
 *.mp4
 *.mov
 *.zones.json
+# ...except the replay site's clip: faces blurred, built by replay/build.py, shown with the people's consent
+!site/replay/clip.mp4
 
 # secrets, environment, downloaded models
 .env

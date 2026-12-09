@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#2D1E14">
+  <title>Meerkat · replay</title>
+  <link rel="icon" href="brand/favicon-upper.svg" type="image/svg+xml">
+  <link rel="icon" href="brand/favicon-upper-32.png" sizes="32x32">
+  <link rel="icon" href="brand/favicon-upper-16.png" sizes="16x16">
+  <link rel="apple-touch-icon" href="brand/favicon-upper-180.png">
+  <link rel="preload" href="brand/fonts/inter-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="brand/fonts/plus-jakarta-sans-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="live-ui.css">
+  <link rel="stylesheet" href="zone-editor.css">
+  <link rel="stylesheet" href="replay.css">
+</head>
+<body class="replay">
+  <div class="replay-label" role="note">Replay of a recorded classroom session. Live mode runs on the centre's computer, see README.</div>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-inner">
+      <div class="brand">
+        <img class="lockup" src="brand/lockup-reverse.svg" alt="Meerkat" width="141" height="30">
+        <span class="centre" id="centre">Sample preschool</span>
+      </div>
+      <nav class="tabs" aria-label="Screens">
+        <a href="#week" data-tab="week">This week</a>
+        <a href="#camera" data-tab="camera">Live view</a>
+        <a href="#day" data-tab="day">End of day</a>
+      </nav>
+      <div class="meta">
+        <span class="sample-tag" title="Past weeks are generated sample data. Cues from the camera are added on top, live.">Sample history</span>
+        <span class="cam" id="cam" title="Whether the camera is on (Live view tab here, or Live view in the Streamlit app)">Camera off</span>
+        <span class="clock" id="clock"></span>
+      </div>
+    </div>
+  </header>
+  <div class="offline" id="offline" role="alert" hidden>Can't reach Meerkat. Retrying…</div>
+
+  <main id="main" class="wrap">
+    <section id="view-now" class="view" hidden></section>
+    <section id="view-week" class="view" hidden></section>
+    <section id="view-camera" class="view" hidden></section>
+    <section id="view-day" class="view" hidden></section>
+  </main>
+
+  <footer class="wrap foot">
+    <img src="brand/meerkat-icon.svg" alt="">
+    Room-level information only. Meerkat never records who a teacher is or scores anyone.
+  </footer>
+
+  <button class="demo-toggle" id="demo-toggle" type="button" aria-expanded="false" aria-controls="demo">Demo</button>
+  <aside class="demo" id="demo" hidden aria-label="Demo controls">
+    <h2>Demo controls</h2>
+    <p class="hint">Stand in for the camera when it isn't connected.</p>
+    <label>Room <select id="d-room"></select></label>
+    <label>Zone <select id="d-zone"></select></label>
+    <label>Adults are busy because
+      <select id="d-reason">
+        <option>at the changing table</option>
+        <option>setting out cots</option>
+        <option>talking with a parent</option>
+        <option>comforting a child</option>
+      </select>
+    </label>
+    <button type="button" class="btn primary" id="d-start">Start a cue</button>
+    <div id="d-active"></div>
+    <hr>
+    <button type="button" class="btn ghost" id="d-reset">Reset sample data</button>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="replay.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
