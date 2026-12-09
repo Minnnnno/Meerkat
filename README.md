@@ -149,19 +149,21 @@ event snapshots under `runs/`.
 - Normal pats flagged as strikes: raise **Strike speed**, or raise **Sudden stop**.
 - Staged strikes missed: open the wrist-speed chart, see how high the peak was, set Strike speed just below it.
 - Wrong adult/child: set the **staff uniform** colour in *People and roles* (or `--staff <ID>`), or fix it in *People and roles*, or change **Child if shorter than...**
-- Fast strikes look blurry: use **Analyse every Nth frame = 1** and model **yolov8s-pose**.
+- Fast strikes look blurry: use model **yolov8s-pose**.
+- Analysis too slow: set **Analyse every Nth frame = 2**. It takes about half the time but can miss quick strikes.
 
 ## 6. How the detection works
 | Type | Rule |
 |---|---|
-| Strike | Wrist faster than *strike speed* after a wind-up, stopping suddenly at the child, and the child jolts (or the swing is very fast). Hand-to-hand contact (high fives) is ignored. |
+| Strike | Wrist faster than *strike speed* after a wind-up, heading for the child's head or body and stopping suddenly within *strike reach*. Extra points if the child jolts. Hands meeting away from the body (high fives) are ignored. |
 | Push | Wrist moving towards the child faster than *push speed*, then the child jolts away. |
 | Yank | Hand on child, wrist moving away faster than *yank speed*, child pulled towards adult. |
 | Shake | Adult touching the child while the child's upper body moves back and forth 2–7 times a second. |
 | Climbing | Feet stay inside a marked table top for *climb seconds*. Mark table tops on the **Room setup** page (drawing mode *Furniture*), then pick that room (`--room`). |
 
 Speeds are measured in the adult's shoulder widths per second, so they work at any camera distance.
-Child-to-child contact uses the same rules and can be switched off (`--child_child 0`). Run `python -m pytest tests` to check the rules on synthetic data.
+Child-to-child contact uses the same rules, but the movement must be twice as strong (`--child_child_factor 2`). Switch it off with `--child_child 0`.
+Alerts are grouped into events per pair of people, at most about 10 seconds each (`--max_event_seconds`). Run `python -m pytest tests` to check the rules on synthetic data.
 
 ## Safeguards
 Flags are for human review only; no automatic verdicts or reports. Processing runs on this computer. Faces are blurred by default (section 2d).
