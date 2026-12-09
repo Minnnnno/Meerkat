@@ -165,6 +165,7 @@ event snapshots under `runs/`.
 | Yank | Hand on child, wrist moving away faster than *yank speed*, child pulled towards adult. |
 | Shake | Adult touching the child while the child's upper body moves back and forth 2–7 times a second. |
 | Climbing | Feet stay inside a marked table top for *climb seconds*. Mark table tops on the **Room setup** page (drawing mode *Furniture*), then pick that room (`--room`). |
+| Zone alerts | With a room chosen, the same zone kinds as Live view: **Out of bounds** (a child is in the zone), **Watch** (stays longer than the wait, shorter while a teacher is in a Task area) and **Keep inside** (a child who was in it moves out). Teachers are the people found to be adults: no tagging on this page. They are listed as events, with "cued after 3 s, teacher busy" for Watch. |
 
 Speeds are measured in the adult's shoulder widths per second, so they work at any camera distance.
 Child-to-child contact uses the same rules, but the movement must be twice as strong (`--child_child_factor 2`). Switch it off with `--child_child 0`.

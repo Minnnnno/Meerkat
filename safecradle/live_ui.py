@@ -360,6 +360,9 @@ def event_where(e, has_room):
     return ""
 
 
+ZONE_EVENT_LABEL = {"out_of_bounds": "Out of bounds", "watch": "Watch: stayed", "left": "Left the area"}
+
+
 def event_head_html(e, roles, has_room, threshold):
     """Header of one flagged-event card: type chip, time, who, where, and a risk meter."""
     kind = e["type"]
@@ -369,6 +372,14 @@ def event_head_html(e, roles, has_room, threshold):
         for i in (e["actor"], e["target"]) if i is not None)
     where = event_where(e, has_room)
     risk = float(e["risk"])
+    if kind in ZONE_EVENT_LABEL:                       # zone alert: no risk score, say how it was timed
+        note = cue_note(e)
+        return _ui(
+            f'<div class="sc-ev"><div class="sc-top"><span class="sc-id">#{e["id"]}</span>'
+            f'<span class="sc-type" style="--c:#0277bd">{ZONE_EVENT_LABEL[kind]}</span>'
+            f'<span class="sc-when">{e["start"]:.1f} s – {e["end"]:.1f} s</span></div>'
+            f'<div>{chips}{" · " + where if where else ""}</div>'
+            f'<div class="sc-risk">zone alert{" · " + escape(note) if note else ""} · for review, not a verdict</div></div>')
     return _ui(
         f'<div class="sc-ev"><div class="sc-top"><span class="sc-id">#{e["id"]}</span>'
         f'<span class="sc-type" style="--c:{EVENT_COLOUR.get(kind, "#607d8b")}">possible {EVENT_LABEL.get(kind, escape(kind))}</span>'

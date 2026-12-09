@@ -86,3 +86,11 @@ def test_wrist_page_shows_zone_names_only():
     assert b"Meerkat" in urllib.request.urlopen(url).read()
     wrist.publish([])
     assert json.loads(urllib.request.urlopen(url + "/state").read()) == {"zones": []}
+
+
+def test_watch_for_a_recording_skips_events_marked_looks_fine():
+    events = [{"id": 1, "type": "strike", "start": 3.0, "end": 3.2, "zone": "Mat"},
+              {"id": 2, "type": "out_of_bounds", "start": 8.0, "end": 9.0, "zone": "Door"}]
+    assert [i["text"] for i in wrist.items(events)] == ["Possible strike - Mat", "Door"]
+    assert [i["text"] for i in wrist.items(events, dismissed={1})] == ["Door"]
+    assert wrist.items(events)[0]["end"] == 7.0        # a brief event stays up for SHOW_FOR seconds
