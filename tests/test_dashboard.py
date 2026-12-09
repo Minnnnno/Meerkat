@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dashboard"))
 import store  # noqa: E402  (same module name the dashboard server uses)
-from safecradle.rooms import save_room  # noqa: E402
+from meerkat.rooms import save_room  # noqa: E402
 
 
 def box(x1, y1, x2, y2):

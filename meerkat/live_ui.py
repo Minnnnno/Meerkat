@@ -439,8 +439,8 @@ def banner_html(active):
 # notification per new alert. Notifications need localhost or https; elsewhere only the beep plays.
 NOTIFY_SETUP = """<script>
 (function () {
-  if (window.__safecradle) return;
-  var sc = window.__safecradle = {asked: false, audio: null};
+  if (window.__meerkat) return;
+  var sc = window.__meerkat = {asked: false, audio: null};
   function unlock() {
     try { sc.audio = sc.audio || new (window.AudioContext || window.webkitAudioContext)(); sc.audio.resume(); } catch (e) {}
     try {
@@ -498,7 +498,7 @@ def notify_html(new_alerts, sound=True, notify=True):
     if not new_alerts or not (sound or notify):
         return ""
     msgs = [notify_message(a) for a in new_alerts] if notify else []
-    return (f"<script>(function () {{ var sc = window.__safecradle; if (!sc) return;"
+    return (f"<script>(function () {{ var sc = window.__meerkat; if (!sc) return;"
             f"{' sc.beep();' if sound else ''}"
             f" {_js(msgs)}.forEach(function (m) {{ sc.notify(m[0], m[1], m[2]); }}); }})();</script>")
 

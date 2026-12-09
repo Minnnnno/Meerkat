@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(1, str(Path(__file__).resolve().parents[1]))   # project root, for safecradle (Camera tab)
+sys.path.insert(1, str(Path(__file__).resolve().parents[1]))   # project root, for meerkat (Camera tab)
 import seed  # noqa: E402
 import store  # noqa: E402
 from camera import Camera  # noqa: E402
@@ -50,13 +50,13 @@ CAMERA = Camera(FRAMES, store)
 def _asset(name):
     """Browser files shared with the Streamlit app: the zone editor module and the Live view panel styles."""
     if name == "zone-editor.js":
-        from safecradle.zone_editor_assets import EDITOR_JS
+        from meerkat.zone_editor_assets import EDITOR_JS
         return EDITOR_JS.encode("utf-8"), "text/javascript; charset=utf-8"
     if name == "zone-editor.css":
-        from safecradle.zone_editor_assets import EDITOR_CSS
+        from meerkat.zone_editor_assets import EDITOR_CSS
         return EDITOR_CSS.encode("utf-8"), "text/css; charset=utf-8"
     if name == "live-ui.css":
-        from safecradle.live_ui import CSS
+        from meerkat.live_ui import CSS
         return CSS.replace("<style>", "").replace("</style>", "").encode("utf-8"), "text/css; charset=utf-8"
     return None
 
@@ -278,7 +278,7 @@ def main():
     Handler.any_host = args.host not in ("127.0.0.1", "localhost", "::1")
     import os
     os.chdir(Path(__file__).resolve().parents[1])   # the model file and camera paths are relative to the project
-    from safecradle import wrist
+    from meerkat import wrist
     wrist_url = wrist.serve()
     print(f"Wrist view on {wrist_url}" if wrist_url else f"Wrist view not started: port {wrist.PORT} in use "
           "(the Streamlit app's Live view may have it)")

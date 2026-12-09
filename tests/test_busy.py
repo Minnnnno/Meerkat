@@ -5,11 +5,11 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from safecradle import live_ui as ui  # noqa: E402
-from safecradle import wrist  # noqa: E402
-from safecradle.config import DEFAULTS  # noqa: E402
-from safecradle.live import ZoneAlerts, ZoneTracker  # noqa: E402
-from safecradle.rooms import alert_settings, clean_zones  # noqa: E402
+from meerkat import live_ui as ui  # noqa: E402
+from meerkat import wrist  # noqa: E402
+from meerkat.config import DEFAULTS  # noqa: E402
+from meerkat.live import ZoneAlerts, ZoneTracker  # noqa: E402
+from meerkat.rooms import alert_settings, clean_zones  # noqa: E402
 
 BOX = [[0.0, 0.0], [0.2, 0.0], [0.2, 0.2], [0.0, 0.2]]
 ZONES = clean_zones([

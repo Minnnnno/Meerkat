@@ -2,10 +2,10 @@ diff --git a/pages/2_Live_view.py b/pages/2_Live_view.py
 index eca6408..a1cd0f6 100644
 --- a/pages/2_Live_view.py
 +++ b/pages/2_Live_view.py
-@@ -31,6 +31,7 @@ from safecradle.render import draw_live  # noqa: E402
- from safecradle.rooms import (find_overlaps, grab_frame, list_rooms, load_room, load_snapshot,  # noqa: E402
+@@ -31,6 +31,7 @@ from meerkat.render import draw_live  # noqa: E402
+ from meerkat.rooms import (find_overlaps, grab_frame, list_rooms, load_room, load_snapshot,  # noqa: E402
                                save_role_ref, save_room, shape_mismatch)
- from safecradle.zone_editor import zone_panel  # noqa: E402
+ from meerkat.zone_editor import zone_panel  # noqa: E402
 +from dashboard.live_bridge import feed as dashboard_feed  # noqa: E402  (sends alerts to the Meerkat dashboard)
  
  VIDEOS = Path("videos")

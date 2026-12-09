@@ -15,14 +15,14 @@ import cv2
 import numpy as np
 import streamlit as st
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so safecradle imports work
-from safecradle import live_ui as ui  # noqa: E402
-from safecradle import privacy  # noqa: E402
-from safecradle.config import DEFAULTS  # noqa: E402
-from safecradle.live import FrameSource  # noqa: E402
-from safecradle.rooms import (find_overlaps, grab_frame, list_rooms, load_room, load_snapshot,  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so meerkat imports work
+from meerkat import live_ui as ui  # noqa: E402
+from meerkat import privacy  # noqa: E402
+from meerkat.config import DEFAULTS  # noqa: E402
+from meerkat.live import FrameSource  # noqa: E402
+from meerkat.rooms import (find_overlaps, grab_frame, list_rooms, load_room, load_snapshot,  # noqa: E402
                               save_room, shape_mismatch)
-from safecradle.zone_editor import zone_panel  # noqa: E402
+from meerkat.zone_editor import zone_panel  # noqa: E402
 
 st.set_page_config(page_title="Meerkat · Room setup", page_icon=ui.FAVICON, layout="wide")
 ui.page_chrome(st)

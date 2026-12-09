@@ -7,14 +7,14 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from safecradle import live_ui as ui
-from safecradle.analyze import analyze
-from safecradle.config import DEFAULTS, DETECTIONS
-from safecradle.pipeline import (clear_staff, get_raw, load_staff, room_zones_for, run_dir,
+from meerkat import live_ui as ui
+from meerkat.analyze import analyze
+from meerkat.config import DEFAULTS, DETECTIONS
+from meerkat.pipeline import (clear_staff, get_raw, load_staff, room_zones_for, run_dir,
                                  save_staff_from)
-from safecradle import wrist
-from safecradle.render import render
-from safecradle.rooms import list_rooms
+from meerkat import wrist
+from meerkat.render import render
+from meerkat.rooms import list_rooms
 
 st.set_page_config(page_title="Meerkat · Clip review", page_icon=ui.FAVICON, layout="wide")
 UPLOADS = Path("uploads"); UPLOADS.mkdir(exist_ok=True)

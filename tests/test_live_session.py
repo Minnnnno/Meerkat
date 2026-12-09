@@ -1,4 +1,4 @@
-"""The camera loop without Streamlit (safecradle/live_session.py) and the dashboard's Camera tab behind it
+"""The camera loop without Streamlit (meerkat/live_session.py) and the dashboard's Camera tab behind it
 (dashboard/camera.py), with a fake camera and fake detections: no YOLO, no webcam, no dashboard database."""
 import sys
 import time
@@ -9,8 +9,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dashboard"))
 import camera  # noqa: E402
-from safecradle.live_session import LiveSession  # noqa: E402
-from safecradle.rooms import load_room, save_room  # noqa: E402
+from meerkat.live_session import LiveSession  # noqa: E402
+from meerkat.rooms import load_room, save_room  # noqa: E402
 
 
 def box(x1, y1, x2, y2):

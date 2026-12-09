@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CONFIG = json.loads((HERE / "rooms.json").read_text(encoding="utf-8"))
 DB_PATH = Path(os.environ.get("MEERKAT_DB") or HERE / "data" / "meerkat.db")   # tests point this at a temp file
-ROOMS_DIR = HERE.parent / "rooms"      # the rooms drawn in Room setup / the Camera tab (safecradle.rooms)
+ROOMS_DIR = HERE.parent / "rooms"      # the rooms drawn in Room setup / the Camera tab (meerkat.rooms)
 SAMPLE_ROOMS = CONFIG["rooms"]          # rooms.json: the rooms the sample history is about
 
 ROOMS = {r["id"]: r for r in CONFIG["rooms"]}
@@ -251,7 +251,7 @@ def resolve_zone(room, zone):
 def _cue_zone(z):
     """True for a Room setup zone that can raise a cue: Out of bounds, Watch, a people limit, or furniture marked
     No standing (standing on it alerts)."""
-    from safecradle.rooms import alert_settings
+    from meerkat.rooms import alert_settings
     s = alert_settings(z)
     return s["kind"] in ("out_of_bounds", "watch") or s["max_people"] is not None or bool(z.get("no_standing"))
 
@@ -303,7 +303,7 @@ def refresh_rooms(root=None):
     if sig == _ROOMS_SIG[0]:
         return
     try:
-        from safecradle import rooms as rm
+        from meerkat import rooms as rm
         docs = [d for d in (rm.load_room(n, root) for n in rm.list_rooms(root)) if d]
     except (ImportError, OSError, ValueError):
         docs = []

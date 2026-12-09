@@ -1,8 +1,8 @@
 """Live "standing on furniture" alerts: a "No standing" outline (table top) alerts once someone's seen ankles have
 stayed inside it for climb_seconds, as the offline review flags climbing."""
-from safecradle import live_ui as ui
-from safecradle.config import DEFAULTS
-from safecradle.live import ZoneAlerts, ZoneTracker
+from meerkat import live_ui as ui
+from meerkat.config import DEFAULTS
+from meerkat.live import ZoneAlerts, ZoneTracker
 
 W = H = 100
 ZONES = [{"id": "f", "name": "Floor", "points": [[0, 0], [1, 0], [1, 1], [0, 1]]},

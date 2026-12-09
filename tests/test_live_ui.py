@@ -1,9 +1,9 @@
-"""Live view panels (safecradle/live_ui.py): plain HTML strings, no Streamlit needed."""
+"""Live view panels (meerkat/live_ui.py): plain HTML strings, no Streamlit needed."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from safecradle import live_ui as ui  # noqa: E402
+from meerkat import live_ui as ui  # noqa: E402
 
 SQ = [[0, 0], [0.5, 0], [0.5, 0.5], [0, 0.5]]
 ZONES = [{"id": "r", "name": "Reading <b>corner</b>", "points": SQ},

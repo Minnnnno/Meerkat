@@ -2,8 +2,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from safecradle.config import DEFAULTS  # noqa: E402
-from safecradle.live import (OUTSIDE, UNCLEAR, FrameSource, ZoneTracker, body_zone, count_roles, estimate_feet,  # noqa: E402
+from meerkat.config import DEFAULTS  # noqa: E402
+from meerkat.live import (OUTSIDE, UNCLEAR, FrameSource, ZoneTracker, body_zone, count_roles, estimate_feet,  # noqa: E402
                              parse_source,
                              person_feet, visible_kp, zone_summary)
 
@@ -184,7 +184,7 @@ def test_tag_follows_renumbering_and_outlives_forgetting():
 
 
 def test_detect_people_uses_the_configured_tracker():
-    from safecradle.live import detect_people
+    from meerkat.live import detect_people
 
     class Fake:
         def track(self, frame, **kw):
@@ -324,7 +324,7 @@ def test_page_without_rooms(tmp_path, monkeypatch):
 
 def test_page_prefills_source_from_room(tmp_path, monkeypatch):
     from streamlit.testing.v1 import AppTest
-    from safecradle.rooms import save_room
+    from meerkat.rooms import save_room
     monkeypatch.chdir(tmp_path)
     save_room("Room 2", [{"name": "Mat", "rect": [0, 0, 0.5, 0.5]}], source="webcam 1")
     save_room("Room 3", [], source="clip a.mp4")
@@ -401,7 +401,7 @@ def _clip(path, w=128, h=72):
 
 def test_live_page_forget_adult_size(tmp_path, monkeypatch):
     from streamlit.testing.v1 import AppTest
-    from safecradle.rooms import load_room, save_role_ref, save_room
+    from meerkat.rooms import load_room, save_role_ref, save_room
     monkeypatch.chdir(tmp_path)
     save_room("Room 2", [{"name": "Mat", "rect": [0, 0, 0.5, 0.5]}], source="webcam 1")
     at = AppTest.from_file(PAGE).run()
@@ -417,7 +417,7 @@ def test_live_page_forget_adult_size(tmp_path, monkeypatch):
 
 def test_live_page_edit_zones_saves_room(tmp_path, monkeypatch, no_pose_model):
     from streamlit.testing.v1 import AppTest
-    from safecradle.rooms import load_room, save_room
+    from meerkat.rooms import load_room, save_room
     monkeypatch.chdir(tmp_path)
     _clip(tmp_path / "videos" / "c.avi")
     save_room("Room 2", [DOOR], source="clip c.avi")
@@ -428,7 +428,7 @@ def test_live_page_edit_zones_saves_room(tmp_path, monkeypatch, no_pose_model):
     assert at.toggle(key="blur_faces").value is True     # faces blurred unless switched off
     assert at.toggle(key="guess_roles").value is False   # default: everyone a child unless tagged as teacher
     assert at.toggle(key="alert_notify").value is True   # on by default; its setup script is on the page
-    assert any("__safecradle" in h.proto.body for h in at.get("html"))
+    assert any("__meerkat" in h.proto.body for h in at.get("html"))
     [b for b in at.button if b.label == "Edit zones"][0].click().run()
     assert not at.exception
     assert at.session_state["live_edit"] and at.session_state["edit_zones"] == [DOOR]
@@ -444,7 +444,7 @@ def test_live_page_edit_zones_saves_room(tmp_path, monkeypatch, no_pose_model):
 
 def test_live_page_edit_zones_cancel_keeps_room(tmp_path, monkeypatch):
     from streamlit.testing.v1 import AppTest
-    from safecradle.rooms import load_room, save_room
+    from meerkat.rooms import load_room, save_room
     monkeypatch.chdir(tmp_path)
     _clip(tmp_path / "videos" / "c.avi")
     save_room("Room 2", [DOOR], source="clip c.avi")
@@ -612,7 +612,7 @@ def seen(pid, zone, seconds, role="child", known=True):
 
 
 def alert_room():
-    from safecradle.rooms import clean_zones
+    from meerkat.rooms import clean_zones
     pts = [[0, 0], [0.5, 0], [0.5, 0.5], [0, 0.5]]
     return clean_zones([{"id": "o", "name": "Store", "points": pts, "kind": "out_of_bounds"},
                         {"id": "w", "name": "Door", "points": pts, "kind": "watch", "watch_seconds": 10,
@@ -621,7 +621,7 @@ def alert_room():
 
 
 def test_out_of_bounds_alerts_children_and_unsure_at_once():
-    from safecradle.live import ZoneAlerts
+    from meerkat.live import ZoneAlerts
     al = ZoneAlerts(alert_room())
     active, new = al.update([seen(1, "Store", 0.0), seen(2, "Store", 0.0, role="adult"),
                              seen(3, "Store", 0.0, role="unknown"), seen(4, "Mat", 50.0)], 1.0, wall=100.0)
@@ -633,7 +633,7 @@ def test_out_of_bounds_alerts_children_and_unsure_at_once():
 
 
 def test_watch_zone_waits_and_counts_anyone():
-    from safecradle.live import ZoneAlerts
+    from meerkat.live import ZoneAlerts
     al = ZoneAlerts(alert_room())
     assert al.update([seen(2, "Door", 9.0, role="adult")], 9.0)[1] == []
     active, new = al.update([seen(2, "Door", 10.0, role="adult")], 10.0)
@@ -641,7 +641,7 @@ def test_watch_zone_waits_and_counts_anyone():
 
 
 def test_alert_ends_after_grace_and_log_keeps_it():
-    from safecradle.live import ZoneAlerts
+    from meerkat.live import ZoneAlerts
     log = []
     al = ZoneAlerts(alert_room(), log=log)
     al.update([seen(1, "Store", 0.0)], 0.0)
@@ -655,14 +655,14 @@ def test_alert_ends_after_grace_and_log_keeps_it():
 
 
 def test_no_alert_without_alert_zones_or_unknown_position():
-    from safecradle.live import ZoneAlerts
+    from meerkat.live import ZoneAlerts
     assert ZoneAlerts(ZONES).update([seen(1, "Door", 99.0)], 1.0) == ([], [])     # old rooms: all normal
     al = ZoneAlerts(alert_room())
     assert al.update([seen(1, "Store", 5.0, known=False)], 1.0) == ([], [])
 
 
 def crowd_room(limit=3, who="children"):
-    from safecradle.rooms import clean_zones
+    from meerkat.rooms import clean_zones
     pts = [[0, 0], [0.5, 0], [0.5, 0.5], [0, 0.5]]
     return clean_zones([{"id": "c", "name": "Slide", "points": pts, "max_people": limit, "alert_for": who},
                         {"id": "o", "name": "Store", "points": [[0.5, 0.5], [1, 0.5], [1, 1], [0.5, 1]],
@@ -670,7 +670,7 @@ def crowd_room(limit=3, who="children"):
 
 
 def test_crowd_zone_alerts_once_when_over_the_limit_long_enough():
-    from safecradle.live import ZoneAlerts
+    from meerkat.live import ZoneAlerts
     al = ZoneAlerts(crowd_room(3), crowd_hold=2.0)
     three = [seen(i, "Slide", 5.0) for i in range(3)]
     assert al.update(three, 0.0, wall=100.0) == ([], [])                       # at the limit: fine
@@ -689,7 +689,7 @@ def test_crowd_zone_alerts_once_when_over_the_limit_long_enough():
 
 
 def test_crowd_counts_only_who_the_zone_alerts_for():
-    from safecradle.live import ZoneAlerts
+    from meerkat.live import ZoneAlerts
     ppl = [seen(1, "Slide", 0.0), seen(2, "Slide", 0.0, role="unknown"), seen(3, "Slide", 0.0, role="adult"),
            seen(4, "Slide", 0.0, known=False)]
     al = ZoneAlerts(crowd_room(2), crowd_hold=0.0)
@@ -699,8 +699,8 @@ def test_crowd_counts_only_who_the_zone_alerts_for():
 
 
 def test_crowd_zone_beside_per_person_zones():
-    from safecradle.live import ZoneAlerts
-    from safecradle.rooms import clean_zones
+    from meerkat.live import ZoneAlerts
+    from meerkat.rooms import clean_zones
     al = ZoneAlerts(crowd_room(0), crowd_hold=0.0)
     _, new = al.update([seen(1, "Slide", 0.0), seen(2, "Store", 0.0)], 0.0)
     assert sorted((a["kind"], str(a["id"])) for a in new) == [("crowd", "None"), ("out_of_bounds", "2")]
@@ -734,7 +734,7 @@ def test_setup_page_zone_kind_settings(tmp_path, monkeypatch):
 def test_editor_changes_keep_alert_settings(monkeypatch):
     """The browser editor sends back only ids, names and outlines: settings must come back by id."""
     import types
-    from safecradle import zone_editor
+    from meerkat import zone_editor
     state = {"zones": [dict(DOOR, kind="out_of_bounds", alert_for="anyone", watch_seconds=10.0)]}
     moved = [{"id": "a", "name": "Door", "points": [[0, 0], [0.6, 0], [0.6, 0.5], [0, 0.5]]},
              {"id": "new", "name": "Zone 2", "points": [[0.6, 0.6], [1, 0.6], [1, 1], [0.6, 1]]}]

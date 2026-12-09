@@ -42,7 +42,7 @@ def torso_colour(frame, kp, kp_conf=0.3):
 
 # ---------------------------------------------------------------- detection (shared with extract.py)
 def tracker_path(name):
-    """Tracker settings for model.track: a file of that name in safecradle/ (e.g. botsort_reid.yaml), else the
+    """Tracker settings for model.track: a file of that name in meerkat/ (e.g. botsort_reid.yaml), else the
     name itself (one that ships with ultralytics, e.g. bytetrack.yaml)."""
     own = HERE / name
     return str(own) if own.is_file() else name

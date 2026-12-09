@@ -13,7 +13,7 @@ on screen unless "Blur faces" is switched off, and always in a picture kept for 
 
 The camera, model and tracker are kept in session state while running, so ticking a checkbox (which
 reruns this page) carries on where it was instead of starting again. If the page is left, the camera
-closes itself after IDLE_CLOSE seconds. The panels are HTML from safecradle/live_ui.py.
+closes itself after IDLE_CLOSE seconds. The panels are HTML from meerkat/live_ui.py.
 """
 import re
 import sys
@@ -23,16 +23,16 @@ from pathlib import Path
 import streamlit as st
 import streamlit.components.v1 as components
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so safecradle imports work
-from safecradle import live_ui as ui  # noqa: E402
-from safecradle import privacy, wrist  # noqa: E402
-from safecradle.behaviour import Behaviour  # noqa: E402
-from safecradle.config import DEFAULTS, DETECTIONS  # noqa: E402
-from safecradle.live import FrameSource, ZoneAlerts, ZoneTracker, detect_people  # noqa: E402
-from safecradle.render import draw_live  # noqa: E402
-from safecradle.rooms import (find_overlaps, grab_frame, list_rooms, load_room, load_snapshot,  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so meerkat imports work
+from meerkat import live_ui as ui  # noqa: E402
+from meerkat import privacy, wrist  # noqa: E402
+from meerkat.behaviour import Behaviour  # noqa: E402
+from meerkat.config import DEFAULTS, DETECTIONS  # noqa: E402
+from meerkat.live import FrameSource, ZoneAlerts, ZoneTracker, detect_people  # noqa: E402
+from meerkat.render import draw_live  # noqa: E402
+from meerkat.rooms import (find_overlaps, grab_frame, list_rooms, load_room, load_snapshot,  # noqa: E402
                               save_role_ref, save_room, shape_mismatch)
-from safecradle.zone_editor import zone_panel  # noqa: E402
+from meerkat.zone_editor import zone_panel  # noqa: E402
 from dashboard.live_bridge import feed as dashboard_feed  # noqa: E402  (sends alerts to the Meerkat dashboard)
 
 VIDEOS = Path("videos")

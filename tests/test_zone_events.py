@@ -3,10 +3,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from safecradle import live_ui as ui  # noqa: E402
-from safecradle.analyze import analyze  # noqa: E402
-from safecradle.config import DEFAULTS  # noqa: E402
-from safecradle.rooms import clean_zones  # noqa: E402
+from meerkat import live_ui as ui  # noqa: E402
+from meerkat.analyze import analyze  # noqa: E402
+from meerkat.config import DEFAULTS  # noqa: E402
+from meerkat.rooms import clean_zones  # noqa: E402
 from tests.test_analyze import ADULT, DT, make, person  # noqa: E402
 
 

@@ -6,9 +6,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from safecradle.analyze import _events, analyze  # noqa: E402
-from safecradle.config import DEFAULTS  # noqa: E402
-from safecradle.rooms import clean_zones, find_overlaps  # noqa: E402
+from meerkat.analyze import _events, analyze  # noqa: E402
+from meerkat.config import DEFAULTS  # noqa: E402
+from meerkat.rooms import clean_zones, find_overlaps  # noqa: E402
 
 FPS, STRIDE = 30, 2
 DT = STRIDE / FPS

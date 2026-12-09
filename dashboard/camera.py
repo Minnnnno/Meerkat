@@ -1,6 +1,6 @@
 """The dashboard's Camera tab, server side: runs Live view's camera loop inside the dashboard process.
 
-One Camera object (server.CAMERA) holds the running LiveSession (safecradle/live_session.py), the alert history
+One Camera object (server.CAMERA) holds the running LiveSession (meerkat/live_session.py), the alert history
 (memory only), the view options and the zone editing in progress. Rooms are the same files Room setup and Live
 view use (rooms/<name>.json + .jpg), so a room set up here works there and the other way round.
 
@@ -41,7 +41,7 @@ def label_for_room(source):
         return f"webcam {s}"
     if not s or "://" in s:
         return None
-    from safecradle.rooms import IMAGE_EXTS
+    from meerkat.rooms import IMAGE_EXTS
     if Path(s).suffix.lower() in IMAGE_EXTS:
         return "photo"
     return f"clip {Path(s).name}"
@@ -60,7 +60,7 @@ def source_from_label(label):
 
 def zone_check(zones):
     """The zones as Python cleans them (same rules as the Streamlit editor), plus what's wrong with them."""
-    from safecradle.rooms import clean_zones, coverage, find_overlaps
+    from meerkat.rooms import clean_zones, coverage, find_overlaps
     clean = clean_zones(zones or [])
     names = [z["name"] for z in clean]
     return {"zones": clean, "overlaps": [list(p) for p in find_overlaps(clean)], "coverage": coverage(clean),
@@ -101,13 +101,13 @@ class Camera:
         return {"ok": True}
 
     def _on_frame(self, sess, picture, drawn, people, active, new):
-        from safecradle import wrist
+        from meerkat import wrist
         wrist.publish(active)
         self.feed.update(active, sess.alerts.teacher_busy, sess.room["name"], people)
         self.feed.frames(picture, drawn)
 
     def _on_stop(self, sess):
-        from safecradle import wrist
+        from meerkat import wrist
         wrist.publish([])
         self.feed.stop()
         if sess.message:
@@ -115,14 +115,14 @@ class Camera:
 
     # ---------------------------------------------------------------- rooms
     def _room(self, name):
-        from safecradle.rooms import load_room
+        from meerkat.rooms import load_room
         room = load_room(name, ROOMS_DIR) if name else None
         if room is None:
             raise ValueError(f"No saved room called '{name}'")
         return room
 
     def rooms(self):
-        from safecradle.rooms import list_rooms, load_room
+        from meerkat.rooms import list_rooms, load_room
         out = []
         for name in list_rooms(ROOMS_DIR):
             room = load_room(name, ROOMS_DIR)
@@ -134,15 +134,15 @@ class Camera:
 
     # ---------------------------------------------------------------- session
     def _options(self):
-        from safecradle.live_session import OPTIONS
+        from meerkat.live_session import OPTIONS
         if self.options is None:
             self.options = dict(OPTIONS)
         self.options["guess_roles"] = False   # the Camera tab always uses tagging: a child unless tagged as teacher
         return self.options
 
     def start(self, room_name, source):
-        from safecradle.live_session import LiveSession
-        from safecradle.rooms import load_snapshot, save_role_ref
+        from meerkat.live_session import LiveSession
+        from meerkat.rooms import load_snapshot, save_role_ref
         source = str(source or "").strip()
         if not source:
             raise ValueError("Type a camera source first: 0 for the webcam, a camera address, or a clip")
@@ -174,7 +174,7 @@ class Camera:
 
     def set_options(self, opts):
         with self.lock:
-            from safecradle.live_session import OPTIONS
+            from meerkat.live_session import OPTIONS
             self._options().update({k: bool(v) for k, v in opts.items() if k in OPTIONS and k != "guess_roles"})
             if self.session:
                 self.session.set_options(**self.options)
@@ -195,12 +195,12 @@ class Camera:
         return {"ok": True}
 
     def forget_adult(self, room_name):
-        from safecradle.rooms import save_role_ref
+        from meerkat.rooms import save_role_ref
         save_role_ref(self._room(room_name)["name"], None, ROOMS_DIR)
         return {"ok": True}
 
     def state(self, room_name=None, since=0):
-        from safecradle import live_ui as ui
+        from meerkat import live_ui as ui
         with self.lock:
             sess, msg, self.msg = self.session, self.msg, None
             editing = self.edit is not None
@@ -230,8 +230,8 @@ class Camera:
     def edit_begin(self, room_name=None, source="", new_name=None):
         """Open the editor: on the running camera's newest picture (it pauses), else a fresh picture from the
         source, else the room's saved snapshot. new_name: start a new room with no zones."""
-        from safecradle.rooms import list_rooms, load_snapshot
-        from safecradle.zone_editor_assets import to_data_url
+        from meerkat.rooms import list_rooms, load_snapshot
+        from meerkat.zone_editor_assets import to_data_url
         with self.lock:
             if new_name is not None:
                 name = str(new_name).strip()
@@ -259,22 +259,22 @@ class Camera:
             self.doc += 1
             self.edit = {"room": room, "frame": frame, "source": str(source or "").strip() or resume,
                          "resume": resume, "new": new_name is not None}
-            from safecradle.rooms import ALERT_FOR, ZONE_KINDS
-            from safecradle.zone_editor_assets import COLOURS
+            from meerkat.rooms import ALERT_FOR, ZONE_KINDS
+            from meerkat.zone_editor_assets import COLOURS
             return {"name": room["name"], "new": self.edit["new"], "image": to_data_url(frame), "doc": self.doc,
                     "resume": bool(resume), "kinds": ZONE_KINDS, "alert_for": ALERT_FOR, "colours": COLOURS,
                     **zone_check(room["zones"])}
 
     def _grab(self, source):
-        from safecradle import privacy
-        from safecradle.config import DEFAULTS
-        from safecradle.rooms import grab_frame
+        from meerkat import privacy
+        from meerkat.config import DEFAULTS
+        from meerkat.rooms import grab_frame
         return privacy.blur_snapshot(grab_frame(resolve_source(source)), DEFAULTS)   # saved as the snapshot: blurred
 
     def edit_picture(self, source):
         """A new picture for the zones being edited (lighting changed, camera re-aimed); the zones are kept."""
-        from safecradle.rooms import shape_mismatch
-        from safecradle.zone_editor_assets import to_data_url
+        from meerkat.rooms import shape_mismatch
+        from meerkat.zone_editor_assets import to_data_url
         with self.lock:
             if not self.edit:
                 raise ValueError("Not editing zones")
@@ -288,7 +288,7 @@ class Camera:
             return {"image": to_data_url(frame), "warn": warn}
 
     def edit_save(self, zones, resume=True):
-        from safecradle.rooms import save_room
+        from meerkat.rooms import save_room
         with self.lock:
             if not self.edit:
                 raise ValueError("Not editing zones")

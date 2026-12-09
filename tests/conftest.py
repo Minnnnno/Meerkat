@@ -17,7 +17,7 @@ def no_pose_model(request, monkeypatch):
     if request.module.__name__.endswith("test_privacy"):
         yield None
         return
-    from safecradle import privacy
+    from meerkat import privacy
     calls = []
 
     def fake(frame, cfg, model=None):

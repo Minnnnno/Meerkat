@@ -1,7 +1,7 @@
 import numpy as np
 
-from safecradle.config import DEFAULTS
-from safecradle.privacy import HeadMemory, blur_faces, blur_snapshot, head_box
+from meerkat.config import DEFAULTS
+from meerkat.privacy import HeadMemory, blur_faces, blur_snapshot, head_box
 
 CFG = dict(DEFAULTS)
 

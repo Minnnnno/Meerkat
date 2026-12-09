@@ -7,9 +7,9 @@ event snapshots in runs/<video>_<id>/. Handy for Claude Code to test videos for 
 import argparse
 import json
 
-from safecradle.config import DEFAULTS, DETECTIONS
-from safecradle.pipeline import clear_staff, run
-from safecradle.rooms import list_rooms
+from meerkat.config import DEFAULTS, DETECTIONS
+from meerkat.pipeline import clear_staff, run
+from meerkat.rooms import list_rooms
 
 
 def main():

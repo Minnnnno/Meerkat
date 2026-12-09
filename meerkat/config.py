@@ -71,7 +71,7 @@ DEFAULTS = {
     "role_margin": 0.07,           # once decided, the role only changes when this far past child_ratio on the other side
     "crowd_hold": 2.0,             # a zone with a people limit alerts once it has been over it for this many seconds
     "live_roles": "tagged",        # "tagged": everyone is a child unless tagged as teacher; "auto": guess from body size
-    "tracker": "botsort_reid.yaml",  # tracker settings: a file in safecradle/ (BoT-SORT, long buffer, re-ID) or an
+    "tracker": "botsort_reid.yaml",  # tracker settings: a file in meerkat/ (BoT-SORT, long buffer, re-ID) or an
                                    # ultralytics one such as "bytetrack.yaml" (the old tracker; IDs switch more)
 
     # --- Where people stand when their ankles are hidden (see live.estimate_feet) ---

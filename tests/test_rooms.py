@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from safecradle.rooms import (clean_zones, coverage, distance_to_zone, find_overlaps, grab_frame, list_rooms,  # noqa: E402
+from meerkat.rooms import (clean_zones, coverage, distance_to_zone, find_overlaps, grab_frame, list_rooms,  # noqa: E402
                               load_room, load_snapshot, overlap_area, point_in_zone, polygon_area, rect_points,
                               safe_name, save_room, shape_mismatch, zone_at)
 
@@ -140,7 +140,7 @@ def test_distance_to_zone():
 
 # ---------------------------------------------------------------- alert zones
 def test_alert_settings_kept_through_clean_and_save(tmp_path):
-    from safecradle.rooms import alert_settings, load_room, save_room
+    from meerkat.rooms import alert_settings, load_room, save_room
     pts = [[0, 0], [0.5, 0], [0.5, 0.5], [0, 0.5]]
     door = {"id": "d", "name": "Door", "points": pts, "kind": "watch", "alert_for": "anyone", "watch_seconds": 5}
     mat = {"id": "m", "name": "Mat", "points": pts, "kind": "normal", "alert_for": "anyone"}
@@ -160,7 +160,7 @@ def test_alert_settings_kept_through_clean_and_save(tmp_path):
 
 
 def test_role_ref_saved_kept_by_zone_edits_and_forgotten(tmp_path):
-    from safecradle.rooms import ROLE_REF_KEEP, load_room, save_role_ref, save_room
+    from meerkat.rooms import ROLE_REF_KEEP, load_room, save_role_ref, save_room
     zones = [{"name": "Mat", "rect": [0, 0, 0.5, 0.5]}]
     assert not save_role_ref("Nowhere", {"horizon": None, "adult_sizes": [0.8]}, root=tmp_path)
     save_room("Room 1", zones, root=tmp_path)
@@ -176,7 +176,7 @@ def test_role_ref_saved_kept_by_zone_edits_and_forgotten(tmp_path):
 
 def test_role_ref_dropped_when_the_camera_changes(tmp_path):
     import numpy as np
-    from safecradle.rooms import load_room, save_role_ref, save_room
+    from meerkat.rooms import load_room, save_role_ref, save_room
     zones = [{"name": "Mat", "rect": [0, 0, 0.5, 0.5]}]
     save_room("Room 1", zones, np.zeros((72, 128, 3), np.uint8), root=tmp_path)
     save_role_ref("Room 1", {"horizon": None, "adult_sizes": [0.8]}, root=tmp_path)

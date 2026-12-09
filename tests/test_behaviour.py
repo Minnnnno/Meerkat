@@ -3,12 +3,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from safecradle import live_ui as ui  # noqa: E402
-from safecradle import wrist  # noqa: E402
-from safecradle.behaviour import Behaviour  # noqa: E402
-from safecradle.config import DEFAULTS  # noqa: E402
-from safecradle.live import ZoneAlerts  # noqa: E402
-from safecradle.rooms import clean_zones  # noqa: E402
+from meerkat import live_ui as ui  # noqa: E402
+from meerkat import wrist  # noqa: E402
+from meerkat.behaviour import Behaviour  # noqa: E402
+from meerkat.config import DEFAULTS  # noqa: E402
+from meerkat.live import ZoneAlerts  # noqa: E402
+from meerkat.rooms import clean_zones  # noqa: E402
 from tests.test_analyze import DT, scenario_gentle_pats, scenario_strike  # noqa: E402
 
 

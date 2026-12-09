@@ -8,7 +8,7 @@ import streamlit as st
 from .rooms import ALERT_FOR, ZONE_KINDS, alert_settings, clean_zones, coverage, find_overlaps
 from .zone_editor_assets import COLOURS, EDITOR_CSS, EDITOR_HTML, EDITOR_JS, to_data_url  # noqa: F401
 
-zone_editor = st.components.v2.component("safecradle_zone_editor", html=EDITOR_HTML, css=EDITOR_CSS, js=EDITOR_JS)
+zone_editor = st.components.v2.component("meerkat_zone_editor", html=EDITOR_HTML, css=EDITOR_CSS, js=EDITOR_JS)
 
 
 # ---------------------------------------------------------------- editor + zone list

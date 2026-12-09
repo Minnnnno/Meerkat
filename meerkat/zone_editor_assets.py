@@ -47,7 +47,7 @@ const COLOURS = __COLOURS__;
 const MIN_AREA = 0.0001;   // smaller outlines are slips (about 1% x 1% of the picture)
 const NS = 'http://www.w3.org/2000/svg';
 const SNAP_PX = 10;   // corners within this many pixels of another zone's corner/edge (or the picture edge) snap to it
-// Overlap check: same grid and tolerance as overlap_area() in safecradle/rooms.py, so the page agrees with the editor.
+// Overlap check: same grid and tolerance as overlap_area() in meerkat/rooms.py, so the page agrees with the editor.
 const OVERLAP_TOL = __OVERLAP_TOL__, STEP = __STEP__, OFF = __OFF__;
 
 function insideGrid(x, y, pts) {
