@@ -47,12 +47,15 @@ with st.sidebar:
     cfg["contact_margin"] = st.slider("Touch distance (shoulder widths)", 0.0, 1.5, DEFAULTS["contact_margin"], 0.05)
     cfg["strike_speed"] = st.slider("Strike speed (shoulder widths / s)", 3.0, 25.0, DEFAULTS["strike_speed"], 0.5,
                                     help="Lower = more sensitive. Check the wrist-speed chart to tune.")
+    cfg["strike_margin"] = st.slider("Strike reach (shoulder widths from head or body)", 0.2, 2.0, DEFAULTS["strike_margin"], 0.1)
     cfg["stop_drop"] = st.slider("Sudden stop: speed drop", 0.2, 0.95, DEFAULTS["stop_drop"], 0.05)
     cfg["push_speed"] = st.slider("Push speed (shoulder widths / s)", 1.0, 15.0, DEFAULTS["push_speed"], 0.5)
     cfg["yank_speed"] = st.slider("Yank speed (shoulder widths / s)", 1.0, 15.0, DEFAULTS["yank_speed"], 0.5)
     cfg["disp_speed"] = st.slider("Child jolt speed (body heights / s)", 0.3, 4.0, DEFAULTS["disp_speed"], 0.1)
     cfg["shake_amp"] = st.slider("Shake size (fraction of child height)", 0.01, 0.15, DEFAULTS["shake_amp"], 0.005)
     cfg["child_child"] = int(st.checkbox("Also check child-to-child contact", value=bool(DEFAULTS["child_child"])))
+    cfg["child_child_factor"] = st.slider("Child-to-child strictness", 1.0, 4.0, DEFAULTS["child_child_factor"], 0.25,
+                                          help="2 = a child's movement must be twice as strong as an adult's to be flagged")
     cfg["climb_seconds"] = st.slider("On furniture for at least (s)", 0.2, 3.0, DEFAULTS["climb_seconds"], 0.1)
     cfg["alert_threshold"] = st.slider("Alert threshold (risk)", 30, 95, DEFAULTS["alert_threshold"], 5)
 
