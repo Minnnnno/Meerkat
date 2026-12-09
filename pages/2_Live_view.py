@@ -25,7 +25,7 @@ import streamlit.components.v1 as components
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so meerkat imports work
 from meerkat import live_ui as ui  # noqa: E402
-from meerkat import privacy, wrist  # noqa: E402
+from meerkat import privacy, telegram, wrist  # noqa: E402
 from meerkat.behaviour import Behaviour  # noqa: E402
 from meerkat.config import DEFAULTS, DETECTIONS  # noqa: E402
 from meerkat.live import FrameSource, ZoneAlerts, ZoneTracker, detect_people  # noqa: E402
@@ -217,6 +217,12 @@ with st.container(border=True):
               help="Off: everyone counts as a child unless you tag them as the teacher (below the video). "
                    "On: adults and children are told apart by body size once someone is seen whole for about a "
                    "second (\"unsure\" until then). Tags always win.")
+    tg_ready = telegram.notifier().ready
+    st.toggle("Telegram alerts", value=tg_ready and bool(DEFAULTS["telegram_alerts"]), key="telegram_on",
+              disabled=not tg_ready,
+              help="Send each new alert to Telegram as a short text message (no pictures). "
+                   + ("" if tg_ready else "Not set up yet: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to the "
+                                           ".env file (see meerkat/telegram.py), then restart the app."))
     st.pills("Flag these", list(DETECTIONS), selection_mode="multi", default=DEFAULTS["detect"], key="live_detect",
              format_func=DETECTIONS.get,
              help="Click a type to stop or start flagging it; it can be changed while the view runs. Flags are for "
@@ -356,6 +362,8 @@ def live_frame():
         dashboard_feed.update(active, sess["alerts"].teacher_busy, sess["room"], people)
         if new and ss.get("alert_notify", True):
             notify_slot.html(ui.notify_html(new), unsafe_allow_javascript=True)
+        if new and ss.get("telegram_on"):
+            telegram.notifier().alerts(new, sess["room"])
         clean = privacy.blur_faces(frame.copy(), people, cfg, memory=sess["blur_mem"], t=t)
         sess["frame"] = clean                 # the picture Edit zones / the room snapshot use: always blurred
         picture = clean if ss.get("blur_faces", True) else frame

@@ -133,6 +133,20 @@ Faces are blurred (pixelated) by default, everywhere the app shows or saves a pi
 - **Switching it off:** **Blur faces** above the Live view video, or in the main page's sidebar (then press *Re-run detection*; the pose model does not run again), e.g. when the principal needs to identify someone in a flagged moment. Room snapshots are always blurred, because they are saved to `rooms/`. CLI: `--blur_faces 0`.
 - **Limits:** a person the model does not detect at all (very small, mostly hidden, unusual pose) is not blurred; in the video this is the same person who would also get no box or role. Room snapshots saved before blurring was added are not blurred: take the picture again on Room setup and save.
 
+## 2e. Telegram alerts
+Live view and the dashboard's Camera tab can send each new alert to Telegram as a short text message, e.g.
+"Meerkat: Out of bounds / Child 3 in Kitchen / Room K1 · 14:02". No pictures are sent.
+
+1. In Telegram, message **@BotFather**, send `/newbot` and follow the steps. It gives you a bot token.
+2. Create a file called `.env` in this folder (it is never uploaded to GitHub) containing
+   `TELEGRAM_BOT_TOKEN=<your token>`.
+3. Send your bot any message (or add it to a staff group and post there), then run
+   `python -m meerkat.telegram --find-chat` and add the line it prints (`TELEGRAM_CHAT_ID=...`) to `.env`.
+4. `python -m meerkat.telegram --test` sends a test message. Restart the app.
+
+Live view has a **Telegram alerts** switch. A burst of alerts is sent as one message. Anything sent is stored on
+Telegram's servers, so use a private chat or a staff-only group.
+
 ## 3. Command line (handy with Claude Code)
 ```
 python analyze_video.py videos/test1.mp4

@@ -13,6 +13,7 @@ import time
 import uuid
 
 from . import live_ui as ui
+from . import telegram
 from .config import DEFAULTS
 from .behaviour import Behaviour
 from .live import ZoneAlerts, ZoneTracker
@@ -189,6 +190,8 @@ class LiveSession:
             self.people, self.active, self.frame = people, active, clean
             self.notices.extend(ui.notify_message(a) for a in new)
             self.frames += 1
+        if new and self.cfg.get("telegram_alerts"):
+            telegram.notifier().alerts(new, self.room.get("name"))
         if self.on_frame:
             self.on_frame(self, picture, drawn, people, active, new)
 
