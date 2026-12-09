@@ -269,16 +269,11 @@ PAGE_CSS = """
   /* Room setup: a finished step's tick pops. */
   .sc-step.sc-done .sc-num { animation: sc-pop .55s cubic-bezier(.34, 1.56, .64, 1) both; }
 
-  /* Buttons: lift and glow on hover, press down on click; the main action catches the light now and then. */
+  /* Buttons: lift and glow on hover, press down on click. */
   [data-testid^="stBaseButton"] { transition: transform .18s cubic-bezier(.2, .8, .2, 1), box-shadow .25s, border-color .25s !important; }
   [data-testid^="stBaseButton"]:not(:disabled):hover { transform: translateY(-2px); }
   [data-testid^="stBaseButton"]:not(:disabled):active { transform: translateY(0) scale(.97); }
-  [data-testid="stBaseButton-primary"]:not(:disabled) { position: relative; overflow: hidden; }
   [data-testid="stBaseButton-primary"]:not(:disabled):hover { box-shadow: 0 8px 22px -8px rgba(235, 148, 35, .75); }
-  [data-testid="stBaseButton-primary"]:not(:disabled)::after { content: ""; position: absolute; inset: 0; pointer-events: none;
-      transform: translateX(-130%); background: linear-gradient(100deg, transparent 25%, rgba(255, 250, 243, .55) 50%, transparent 75%);
-      animation: sc-cta 5s ease-in-out 1.5s infinite; }
-  @keyframes sc-cta { 0% { transform: translateX(-130%); } 22%, 100% { transform: translateX(130%); } }
   [data-testid="stBaseButton-secondary"]:not(:disabled):hover { border-color: #EB9423 !important;
       box-shadow: 0 6px 18px -10px rgba(235, 148, 35, .6); }
 
