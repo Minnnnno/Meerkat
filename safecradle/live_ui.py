@@ -321,9 +321,7 @@ PAGE_CSS = """
   [data-testid="stBaseButton-secondary"]:not(:disabled):hover { border-color: #EB9423 !important;
       box-shadow: 0 6px 18px -10px rgba(235, 148, 35, .6); }
 
-  /* Lookout: the meerkat turns to scan one way then the other, its beam sweeping; the dots tick. */
-  .sc-turn { animation: sc-look 3.6s cubic-bezier(.65, 0, .35, 1) infinite; }
-  @keyframes sc-look { 0%, 38% { transform: scaleX(1); } 50%, 88% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
+  /* Lookout: the meerkat stands still while its beam sweeps; the dots tick. */
   .sc-beam { animation: sc-beam 1.8s ease-in-out infinite alternate; }
   @keyframes sc-beam { from { transform: rotate(-14deg); opacity: .55; } to { transform: rotate(16deg); opacity: 1; } }
   .sc-lookout { animation: sc-rise .5s cubic-bezier(.2, .8, .2, 1) both; }
