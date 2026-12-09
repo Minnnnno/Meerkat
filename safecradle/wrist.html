@@ -36,6 +36,7 @@
     if (top === shown) return;
     shown = top;
     zone.textContent = top || 'Meerkat';
+    zone.style.fontSize = top.length > 8 ? '32px' : '';
     watch.classList.remove('on');
     if (top) {
       void watch.offsetWidth;                 // restart the buzz

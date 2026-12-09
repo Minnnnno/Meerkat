@@ -18,12 +18,26 @@ _server = None
 _lock = threading.Lock()
 
 
+TEXT = {"strike": "Possible strike", "push": "Possible push", "yank": "Possible yank", "shake": "Possible shaking",
+        "facedown": "Check sleeper"}
+
+
+def message(a):
+    """What the watch shows for an alert: the zone, or what to check and where."""
+    if a.get("kind") == "left":
+        return f"Left {a['zone']}"
+    if a.get("kind") in TEXT:
+        where = "" if a["zone"] == "outside zones" else f" - {a['zone']}"
+        return TEXT[a["kind"]] + where
+    return a["zone"]
+
+
 def publish(active):
     """active: the alerts going on now (live.ZoneAlerts). Newest first, each zone once."""
     zones = []
     for a in sorted(active, key=lambda a: a["start"], reverse=True):
-        if a["zone"] not in zones:
-            zones.append(a["zone"])
+        if message(a) not in zones:
+            zones.append(message(a))
     _state.update(zones=zones, at=time.monotonic())
 
 

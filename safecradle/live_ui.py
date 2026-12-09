@@ -126,6 +126,10 @@ def who(p):
 
 
 CLIMB_LABEL = "Standing on furniture"
+PREP = {"climb": "on", "left": "left"}   # "Child 3 on Table", "Child 3 left Play area"
+ACTION_LABEL = {"strike": "Possible strike - review", "push": "Possible push - review",
+               "yank": "Possible yank - review", "shake": "Possible shaking - review",
+               "facedown": "Possible face down - check", "left": "Left the area"}
 
 
 def kind_note(a):
@@ -133,6 +137,8 @@ def kind_note(a):
     in brackets after the zone."""
     if a["kind"] == "crowd":
         return f"limit {a['limit']}"
+    if a["kind"] in ACTION_LABEL:
+        return ACTION_LABEL[a["kind"]].lower()
     return CLIMB_LABEL.lower() if a["kind"] == "climb" else ZONE_KINDS[a["kind"]].lower()
 
 
@@ -176,7 +182,7 @@ def banner_html(active):
     if not active:
         return ""
     rows = "".join(
-        f'<div class="sc-row">🚨 <span><b>{escape(who(a))}</b> {"on" if a["kind"] == "climb" else "in"} <b>{escape(a["zone"])}</b> '
+        f'<div class="sc-row">🚨 <span><b>{escape(who(a))}</b> {PREP.get(a["kind"], "in")} <b>{escape(a["zone"])}</b> '
         f'({kind_note(a)}{", " + cue_note(a) if cue_note(a) else ""})</span><span class="sc-time">since {clock(a["wall"])}</span></div>'
         for a in sorted(active, key=lambda a: a["start"]))
     return _ui(f'<div class="sc-banner">{rows}</div>')
@@ -234,6 +240,9 @@ def notify_message(a):
     if a["kind"] == "crowd":
         return ("Meerkat: Too many people", f"{who(a)} in {a['zone']} (limit {a['limit']})",
                 f"crowd|{a['zone']}|{a['start']}")
+    if a["kind"] in ACTION_LABEL:
+        return (f"Meerkat: {ACTION_LABEL[a['kind']]}", f"{who(a)}, {a['zone']}",
+                f"{a['kind']}|{a['id']}|{a['start']}")
     if a["kind"] == "climb":
         return f"Meerkat: {CLIMB_LABEL}", f"{who(a)} on {a['zone']}", f"climb|{a['id']}|{a['zone']}|{a['start']}"
     return f"Meerkat: {ZONE_KINDS[a['kind']]}", f"{who(a)} in {a['zone']}", f"{a['id']}|{a['zone']}|{a['start']}"

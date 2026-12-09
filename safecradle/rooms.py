@@ -153,7 +153,8 @@ def clean_zones(zones):
 # and people not yet known to be adults, so an unsure child is not missed) or "anyone".
 # Any zone, of any kind, may also have a people limit, max_people: one alert for the zone when more than that
 # many people (who count, as above) are in it. None = no limit.
-ZONE_KINDS = {"normal": "Normal", "out_of_bounds": "Out of bounds", "watch": "Watch", "task": "Task area"}
+ZONE_KINDS = {"normal": "Normal", "out_of_bounds": "Out of bounds", "watch": "Watch", "task": "Task area",
+              "keep_in": "Keep inside"}
 ALERT_FOR = {"children": "Children", "anyone": "Anyone"}
 WATCH_SECONDS = 10.0
 BUSY_SECONDS = 3.0    # a Watch zone's shorter wait while the teacher is busy (tagged teacher in a Task area)

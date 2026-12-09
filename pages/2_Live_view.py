@@ -25,6 +25,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so safecradle imports work
 from safecradle import live_ui as ui  # noqa: E402
 from safecradle import privacy, wrist  # noqa: E402
+from safecradle.behaviour import Behaviour  # noqa: E402
 from safecradle.config import DEFAULTS  # noqa: E402
 from safecradle.live import FrameSource, ZoneAlerts, ZoneTracker, detect_people  # noqa: E402
 from safecradle.render import draw_live  # noqa: E402
@@ -212,6 +213,9 @@ o5.toggle("Guess adult/child from body size", key="guess_roles",
           help="Off: everyone counts as a child unless you tag them as the teacher (below the video). "
                "On: adults and children are told apart by body size once someone is seen whole for about a "
                "second (\"unsure\" until then). Tags always win.")
+st.toggle("Detect possible hits, pushes, shaking and face-down sleeping", value=True, key="watch_actions",
+          help="Flags for a person to check, never a verdict. The live frame rate is low, so quick movements "
+               "can be missed and ordinary play can be flagged.")
 if ss.alert_notify:
     st.html(ui.NOTIFY_SETUP, unsafe_allow_javascript=True)   # runs once per browser tab (it guards itself)
 if o3.button("Clear alerts", icon=":material/delete_sweep:", disabled=not ss.alert_log, width="stretch",
@@ -267,6 +271,7 @@ if sess is None:
     ss.live = {"cfg": cfg, "model": model, "src": src, "tracker": ZoneTracker(room["zones"], cfg, role_ref=room.get("role_ref")),
                "alerts": ZoneAlerts(room["zones"], log=ss.alert_log, crowd_hold=cfg["crowd_hold"],
                                             climb_seconds=cfg["climb_seconds"]),
+               "behaviour": Behaviour(cfg),
                "snapshot": load_snapshot(room_name), "zones": room["zones"], "frame": None,
                "room": room["name"], "source_label": ui.source_label(source), "wall0": None,
                "blur_mem": privacy.HeadMemory(cfg["blur_hold"]),
@@ -335,7 +340,8 @@ def live_frame():
             sess["wall0"] = time.time() - t   # tracker time -> clock time, for "there since"
         h, w = frame.shape[:2]
         people = sess["tracker"].update(detect_people(sess["model"], frame, cfg), t, w, h)
-        active, new = sess["alerts"].update(people, t)   # (new: what a phone / watch notifier would send)
+        events = sess["behaviour"].update(people, t, w, h) if ss.get("watch_actions", True) else ()
+        active, new = sess["alerts"].update(people, t, events=events)   # (new: what a phone / watch notifier would send)
         wrist.publish(active)
         dashboard_feed.update(active, sess["alerts"].teacher_busy, sess["room"], people)
         if new and ss.get("alert_notify", True):

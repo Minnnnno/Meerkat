@@ -60,7 +60,7 @@ def draw_room_zones(img, zones, W, H, top=0, active=(), alerting=()):
     for z, pts in polys:
         kind = alert_settings(z)["kind"]
         furniture = z.get("no_standing")
-        col = RED if kind not in ("normal", "task") else (FURNITURE_COL if furniture else
+        col = RED if kind not in ("normal", "task", "keep_in") else (FURNITURE_COL if furniture else
                                                            BUSY_COL if kind == "task" else ZONE_COL)
         width = 4 if z["name"] in alerting else 2 if z["name"] in active else 1
         cv2.polylines(img, [pts], True, col, width, cv2.LINE_AA)

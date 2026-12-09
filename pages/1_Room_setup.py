@@ -1,13 +1,14 @@
 """Room setup: draw named zones on the camera view.
 
 Run the app (streamlit run app.py) and open "Room setup" in the sidebar.
-1. Get a picture of the room: live camera snapshot, a frame from a clip, or a photo.
+1. Get a picture of the room: a picture from the camera's live preview, a frame from a clip, or a photo.
 2. Drag on the picture to draw a zone, then drag its corners to follow the floor (add or remove
    corners for odd shapes). Name it.
 3. Save the room. On the main page, pick the room: every flagged event says which zone it happened in.
 Every new picture has the faces of the people in it blurred before it is used or saved (privacy.py).
 """
 import sys
+import time
 from pathlib import Path
 
 import cv2
@@ -17,6 +18,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so safecradle imports work
 from safecradle import privacy  # noqa: E402
 from safecradle.config import DEFAULTS  # noqa: E402
+from safecradle.live import FrameSource  # noqa: E402
 from safecradle.rooms import (find_overlaps, grab_frame, list_rooms, load_room, load_snapshot,  # noqa: E402
                               save_room, shape_mismatch)
 from safecradle.zone_editor import zone_panel  # noqa: E402
@@ -43,6 +45,65 @@ def use_frame(frame, source):
     ss.zones_dirty = True
 
 
+def stop_preview():
+    preview = ss.pop("preview", None)
+    if preview:
+        preview["src"].close()
+
+
+@st.cache_resource(show_spinner="Loading the pose model...")
+def preview_model():
+    from ultralytics import YOLO
+    model = YOLO(DEFAULTS["model"])
+    model.predict(np.zeros((480, 640, 3), np.uint8), imgsz=640, verbose=False)   # the first run is slow too
+    return model
+
+
+def start_preview(source):
+    stop_preview()
+    preview_model()                                  # first: loading it can outlast the camera's idle limit
+    try:
+        src = FrameSource(source, idle_close=15.0)   # closes itself if this page is left
+    except ValueError as e:
+        ss.preview_error = f"{e}. Check the camera is connected and nothing else is using it."
+        return
+    label = f"webcam {source.strip()}" if source.strip().isdigit() else "network camera"   # never store passwords
+    ss.preview = {"src": src, "label": label, "frame": None, "heads": privacy.HeadMemory(DEFAULTS["blur_hold"])}
+
+
+def take_picture():
+    preview = ss.get("preview")
+    if preview and preview["frame"] is not None:
+        ss.taken = (preview["frame"], preview["label"])   # blurred properly by use_frame() below
+        stop_preview()
+
+
+@st.fragment(run_every=0.05)
+def preview_frame():
+    """The camera's newest picture, faces blurred. Nothing is saved until Take picture is pressed.
+    Plays for a while in one run, like Live view's video; the run inside a page run is short, so the page finishes."""
+    preview = ss.get("preview")
+    if preview is None or preview["src"].closed:
+        return
+    cfg = {**DEFAULTS, "blur_snap_imgsz": 640}            # quicker than for the picture that gets saved
+    model, slot = preview_model(), st.empty()
+    end = time.monotonic() + (0.5 if ss.pop("preview_page_run", False) else 60.0)
+    while True:
+        frame, t = preview["src"].read()
+        if frame is None:
+            slot.error("The camera stopped sending pictures. Press Stop preview, then Start preview.")
+            time.sleep(1.0)
+            return
+        preview["frame"] = frame
+        people = privacy.detect_still(model, frame, cfg)
+        for n, person in enumerate(people):
+            person["id"] = (n, t)                         # no tracking here: keep each recent head blurred
+        slot.image(privacy.blur_faces(frame.copy(), people, cfg, memory=preview["heads"], t=t), channels="BGR",
+                   width="stretch")
+        if time.monotonic() >= end:
+            return
+
+
 ss.setdefault("zones", [])
 ss.setdefault("snap", None)
 ss.setdefault("source", None)
@@ -55,6 +116,9 @@ if ss.get("pending_room"):   # open a saved room before any widget is drawn
     ss.snap = load_snapshot(name)
     ss.zones_dirty, ss.shape_warn = False, None
     ss.doc += 1
+
+if "taken" in ss:               # picture taken from the preview, before the page is drawn
+    use_frame(*ss.pop("taken"))
 
 # ---------------------------------------------------------------- page
 st.title("Room setup: named zones")
@@ -69,14 +133,20 @@ with st.expander("1. Get a picture of the room, or open a saved room", expanded=
     with live:
         src = st.text_input("Camera", "0", help="0 = this computer's webcam, or the camera's stream address, "
                                                 "e.g. rtsp://user:pass@192.168.1.20/stream")
-        if st.button("Take snapshot", type="primary"):
-            try:
-                with st.spinner("Connecting to the camera..."):
-                    frame = grab_frame(src)
-                label = f"webcam {src}" if src.strip().isdigit() else "network camera"   # never store passwords
-                use_frame(frame, label)
-            except ValueError as e:
-                st.error(str(e))
+        running = "preview" in ss and not ss.preview["src"].closed
+        b1, b2, b3 = st.columns(3)
+        b1.button("Start preview", on_click=start_preview, args=(src,), disabled=running or not src.strip(),
+                  type="secondary" if running else "primary", width="stretch")
+        b2.button("Take picture", icon=":material/photo_camera:", on_click=take_picture, disabled=not running,
+                  type="primary" if running else "secondary", width="stretch")
+        b3.button("Stop preview", on_click=stop_preview, disabled=not running, width="stretch")
+        if ss.get("preview_error"):
+            st.error(ss.pop("preview_error"))
+        if running:
+            _, middle, _ = st.columns([1, 4, 1])
+            with middle:
+                ss.preview_page_run = True
+                preview_frame()
     with clip:
         clips = sorted(p.name for p in VIDEOS.glob("*") if p.suffix.lower() in VIDEO_EXTS) if VIDEOS.exists() else []
         if clips:
@@ -104,7 +174,7 @@ with st.expander("1. Get a picture of the room, or open a saved room", expanded=
             st.caption("No saved rooms yet.")
 
 if ss.snap is None:
-    st.info("Start by taking a snapshot from the live camera, a clip or a photo.")
+    st.info("Start by taking a picture from the live camera, a clip or a photo.")
     st.stop()
 
 st.subheader("2. Draw and name the zones")

@@ -89,7 +89,8 @@ def zone_panel(key, image, doc):
                              on_change=_set, args=(key, z["id"], "kind", wk["kind"]), label_visibility="collapsed",
                              help="Normal: only shows who is there. Out of bounds: alerts as soon as someone "
                                   "is in it. Watch: alerts when someone stays in it longer than a set time. Task area (e.g. "
-                                  "changing mat): a tagged teacher standing in it counts as busy.")
+                                  "changing mat): a tagged teacher standing in it counts as busy. Keep inside: alerts when a "
+                                  "child who was in it moves out.")
             c_max.number_input("Max people", value=None, min_value=0, max_value=50, step=1, key=wk["max_people"],
                                # value=None: the box may be empty (no limit); without it, clearing brings 0 back
                                placeholder="Max", label_visibility="collapsed",
@@ -103,7 +104,7 @@ def zone_panel(key, image, doc):
             ss[furn_key] = bool(z.get("no_standing"))
             st.checkbox("No standing (furniture)", key=furn_key, on_change=_set_furniture,
                         args=(key, z["id"], furn_key))
-            if s["kind"] in ("out_of_bounds", "watch") or s["max_people"] is not None:
+            if s["kind"] in ("out_of_bounds", "watch", "keep_in") or s["max_people"] is not None:
                 _, c_who, c_secs = st.columns([0.25, 2.2, 2.2], vertical_alignment="bottom")
                 c_who.selectbox("Alert for", list(ALERT_FOR), format_func=ALERT_FOR.get, key=wk["alert_for"],
                                 on_change=_set, args=(key, z["id"], "alert_for", wk["alert_for"]),

@@ -14,6 +14,7 @@ import uuid
 
 from . import live_ui as ui
 from .config import DEFAULTS
+from .behaviour import Behaviour
 from .live import ZoneAlerts, ZoneTracker
 
 OPTIONS = {"show_zones": True, "show_feet": False, "blur_faces": True, "guess_roles": False}
@@ -60,6 +61,7 @@ class LiveSession:
         self.tracker = ZoneTracker(self.zones, self.cfg, role_ref=room.get("role_ref"))
         self.alerts = ZoneAlerts(self.zones, log=log if log is not None else [], crowd_hold=self.cfg["crowd_hold"],
                                  climb_seconds=self.cfg["climb_seconds"])
+        self.behaviour = Behaviour(self.cfg)
         self.snapshot = snapshot
         self.source_label = ui.source_label(self.source)
         self._load_model, self._open_source, self._detect = load_model, open_source, detect
@@ -176,7 +178,7 @@ class LiveSession:
             self.wall0 = time.time() - t
         h, w = frame.shape[:2]
         people = self.tracker.update(self._detect(model, frame, self.cfg), t, w, h)
-        active, new = self.alerts.update(people, t)
+        active, new = self.alerts.update(people, t, events=self.behaviour.update(people, t, w, h))
         clean = blur_faces(frame.copy(), people, self.cfg, memory=self.blur_mem, t=t)
         picture = clean if self.options["blur_faces"] else frame
         alerting = {a["zone"] for a in active}

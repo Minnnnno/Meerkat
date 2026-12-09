@@ -589,6 +589,7 @@ class ZoneAlerts:
         self.on_since, self.on_last = {}, {}   # (person id, furniture) -> when they got on it / were last seen on it
         self.over_since = {}   # zone name -> when its count went over its people limit
         self.busy_seen = None  # when the teacher was last seen busy
+        self.keep, self.inside = {}, set()   # "Keep inside" zones; (person id, zone) seen in one
         self.teacher_busy = False
         from .rooms import alert_settings
         self.zones, self.limits = {}, {}   # zone name -> settings: per-person kinds / people limits
@@ -596,6 +597,8 @@ class ZoneAlerts:
             s = alert_settings(z)
             if s["kind"] in ("out_of_bounds", "watch"):
                 self.zones[z["name"]] = s
+            if s["kind"] == "keep_in":
+                self.keep[z["name"]] = s
             if s["max_people"] is not None:
                 self.limits[z["name"]] = s
         self.furniture = {z["name"]: alert_settings(z) for z in room_zones or [] if z.get("no_standing")}
@@ -617,7 +620,8 @@ class ZoneAlerts:
             return False
         return self.busy_seen is not None and t - self.busy_seen <= self.end_grace
 
-    def update(self, people, t, wall=None):
+    def update(self, people, t, wall=None, events=()):
+        """events: behaviour.Behaviour's output (possible strike, face down...), alerted at once."""
         wall = time.time() if wall is None else wall
         now, new = set(), []
         busy = self.teacher_busy = self._busy(people, t)
@@ -665,6 +669,42 @@ class ZoneAlerts:
         for key in [k for k, last in self.on_last.items() if t - last > self.climb_gap]:
             self.on_last.pop(key)                             # off the furniture: the clock starts again next time
             self.on_since.pop(key, None)
+        for p in people:                                       # left a "Keep inside" zone
+            if not p.get("known", True):
+                continue
+            for zone, s in self.keep.items():
+                if not self._counts(p, s):
+                    continue
+                key = ("left", p["id"], zone)
+                if p["zone"] == zone:
+                    self.inside.add((p["id"], zone))
+                elif (p["id"], zone) in self.inside:
+                    now.add(key)
+                    if key not in self.active:
+                        a = {"id": p["id"], "role": p["role"], "zone": zone, "kind": "left", "start": t, "end": None,
+                             "wall": wall, "hold": 30.0}       # stays on if they then go out of sight
+                        self.active[key] = a
+                        self.log.append(a)
+                        new.append(a)
+                    self.active[key]["seen"] = t
+                    continue
+                if p["zone"] == zone and key in self.active:   # back inside: end it now
+                    a = self.active.pop(key)
+                    a["end"], _ = t, a.pop("seen")
+        roles = {p["id"]: p for p in people}
+        for e in events:                                       # possible strike / push / face down...
+            p = roles.get(e["id"])
+            if p is None:
+                continue
+            key = (e["kind"], e["id"])
+            now.add(key)
+            if key not in self.active:
+                a = {"id": e["id"], "role": p["role"], "zone": e["zone"] or "outside zones", "kind": e["kind"],
+                     "start": t, "end": None, "wall": wall, "hold": 6.0}   # long enough to read on the watch
+                self.active[key] = a
+                self.log.append(a)
+                new.append(a)
+            self.active[key]["tagged"], self.active[key]["seen"] = p.get("tagged", False), t
         for zone, s in self.limits.items():
             n = sum(1 for p in people if p["zone"] == zone and p.get("known", True) and self._counts(p, s))
             key = ("crowd", zone)
@@ -684,7 +724,7 @@ class ZoneAlerts:
                 new.append(a)
             a = self.active[key]
             a["count"], a["most"], a["seen"] = n, max(a["most"], n), t
-        for key in [k for k, a in self.active.items() if k not in now and t - a["seen"] > self.end_grace]:
+        for key in [k for k, a in self.active.items() if k not in now and t - a["seen"] > a.get("hold", self.end_grace)]:
             a = self.active.pop(key)                          # left the zone, or out of sight
             a["end"] = a.pop("seen")
         return list(self.active.values()), new

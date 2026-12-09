@@ -79,6 +79,10 @@ DEFAULTS = {
     "box_complete": 0.85,          # trust the box bottom only if the box is at least this share of the usual height
     "body_min": 0.15,              # estimate outside every zone: use the zone the leg line mostly crosses (>= this share)
 
+    # --- Live behaviour checks (see behaviour.py) ---
+    "facedown_seconds": 5.0,       # lying with no face seen this long = "possible face down - review"
+    "face_conf": 0.5,              # nose or eyes seen with this confidence = face visible
+
     # --- Privacy (see privacy.py) ---
     "blur_faces": 1,               # pixelate every detected person's head on the video and pictures (0 = off)
     "blur_pad": 1.0,               # make the blurred head area this much bigger (try 1.3 if hair or chins show)
