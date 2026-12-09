@@ -147,6 +147,25 @@ Live view and the dashboard's Camera tab can send each new alert to Telegram as 
 Live view has a **Telegram alerts** switch. A burst of alerts is sent as one message. Anything sent is stored on
 Telegram's servers, so use a private chat or a staff-only group.
 
+## 2f. Demo day: a public link to this laptop
+A free Cloudflare quick tunnel gives the running app a public https link, e.g. for judges' phones. Everything
+still runs on this laptop, so the link only works while the app and the tunnel are running.
+
+Install once: `winget install Cloudflare.cloudflared` (Windows) or `brew install cloudflared` (Mac). Then, in two
+terminals:
+```
+streamlit run app.py --server.address 127.0.0.1
+cloudflared tunnel --url http://localhost:8501
+```
+The second prints a link ending in `trycloudflare.com`: share that one. It changes every time you start the
+tunnel. `--server.address 127.0.0.1` keeps the app off the local Wi-Fi; the tunnel is the only way in.
+
+- **Anyone with the link can use the whole app,** including Live view, which can open this laptop's webcam. Use
+  staged clips only, keep face blur on, share the link only with the judges, and press Ctrl+C on the tunnel after
+  the demo.
+- The wrist view and the dashboard stay on this laptop (`localhost`); show those from the laptop screen.
+- Venue Wi-Fi can block tunnels: test there beforehand, and keep the app open locally as a backup.
+
 ## 3. Command line (handy with Claude Code)
 ```
 python analyze_video.py videos/test1.mp4
