@@ -45,7 +45,7 @@ def test_face_down_after_a_while_only_without_a_face():
     assert run_lying(0.9) == []                                   # lying on their back
 
 
-def test_event_reaches_banner_and_watch():
+def test_event_reaches_banner_and_wristband():
     alerts = ZoneAlerts([])
     person = {"id": 3, "role": "child", "zone": None, "seconds": 0}
     active, new = alerts.update([person], 1.0, events=[{"kind": "strike", "id": 3, "zone": None}])

@@ -3,6 +3,7 @@
 Strike / push / yank / shake use the same rules as the upload page (analyze.py), run on a short rolling
 window. Face down: someone lying with no face visible for a while. A live feed has far fewer frames a
 second than a recording, so quick movements are missed more often than on the upload page.
+cfg["detect"] says which of these to look for (read on every update, so it can change while the view runs).
 """
 from collections import deque
 
@@ -54,8 +55,9 @@ class Behaviour:
             self.checked, self.found = t, self._movements(t, w, h)
         zones = {p["id"]: p.get("zone") for p in people}
         out = [{**e, "zone": zones.get(e["id"])} for e in self.found]
+        look_for_face_down = "facedown" in self.cfg.get("detect", ("facedown",))
         for p in people:                                          # face down for long enough
-            if p["role"] == "adult" or not face_down(p, self.cfg):
+            if not look_for_face_down or p["role"] == "adult" or not face_down(p, self.cfg):
                 continue
             since, last = self.down.get(p["id"], (t, t))
             if t - last > 1.0:                                    # got up in between: start again
@@ -66,7 +68,7 @@ class Behaviour:
         return out
 
     def _movements(self, t, w, h):
-        if len(self.frames) < 6:
+        if len(self.frames) < 6 or not set(CONTACT) & set(self.cfg.get("detect", CONTACT)):   # nothing to look for
             return []
         times = [f["t"] for f in self.frames]
         raw = {"video": {"fps": 1 / max(float(np.median(np.diff(times))), 1e-3), "width": w, "height": h},

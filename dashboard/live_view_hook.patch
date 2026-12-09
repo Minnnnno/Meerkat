@@ -20,7 +20,7 @@ index eca6408..a1cd0f6 100644
          # sooner (and a lone child is not called an adult). Not from a feed that does not match the room.
 @@ -334,6 +336,7 @@ def live_frame():
          people = sess["tracker"].update(detect_people(sess["model"], frame, cfg), t, w, h)
-         active, new = sess["alerts"].update(people, t)   # (new: what a phone / watch notifier would send)
+         active, new = sess["alerts"].update(people, t)   # (new: what a phone / wristband notifier would send)
          wrist.publish(active)
 +        dashboard_feed.update(active, sess["alerts"].teacher_busy, sess["room"], people)
          if new and ss.get("alert_notify", True):

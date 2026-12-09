@@ -563,7 +563,7 @@ class ZoneAlerts:
     (see rooms.alert_settings).
 
     update(people, t) takes ZoneTracker.update's output and returns (active, new): the alerts going on now
-    and the ones that started this frame. new is what a phone / watch notifier would send. log keeps every
+    and the ones that started this frame. new is what a phone / wristband notifier would send. log keeps every
     alert of the session, newest last (memory only). An alert:
         {"id", "role", "tagged", "zone", "kind", "start", "end", "wall"}
     start / end are tracker times (end None while ongoing); wall is the clock time it started (time.time()).
@@ -580,12 +580,14 @@ class ZoneAlerts:
     Standing on furniture (kind "climb"): someone who counts (the outline's alert_for, children by default) whose
     seen ankles have stayed inside a "no standing" outline for climb_seconds (ZoneTracker's "furniture"). Short
     gaps (a missed ankle, up to climb_gap seconds) don't restart the clock. "zone" is the furniture's name.
+    Set .climb = False to stop looking for it (the "Climbing" setting); it can change while the view runs.
     """
 
     def __init__(self, room_zones, end_grace=2.0, log=None, crowd_hold=2.0, climb_seconds=0.7, climb_gap=0.5):
         self.end_grace = end_grace
         self.crowd_hold = crowd_hold
         self.climb_seconds, self.climb_gap = climb_seconds, climb_gap
+        self.climb = True
         self.on_since, self.on_last = {}, {}   # (person id, furniture) -> when they got on it / were last seen on it
         self.over_since = {}   # zone name -> when its count went over its people limit
         self.busy_seen = None  # when the teacher was last seen busy
@@ -650,7 +652,7 @@ class ZoneAlerts:
         for p in people:                                       # standing on furniture
             name = p.get("furniture")
             s = self.furniture.get(name)
-            if s is None or not self._counts(p, s):
+            if not self.climb or s is None or not self._counts(p, s):
                 continue
             key = ("climb", p["id"], name)
             since = self.on_since.setdefault(key, t)
@@ -700,7 +702,7 @@ class ZoneAlerts:
             now.add(key)
             if key not in self.active:
                 a = {"id": e["id"], "role": p["role"], "zone": e["zone"] or "outside zones", "kind": e["kind"],
-                     "start": t, "end": None, "wall": wall, "hold": 6.0}   # long enough to read on the watch
+                     "start": t, "end": None, "wall": wall, "hold": 6.0}   # long enough to read on the wristband
                 self.active[key] = a
                 self.log.append(a)
                 new.append(a)

@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, s
 from safecradle import live_ui as ui  # noqa: E402
 from safecradle import privacy, wrist  # noqa: E402
 from safecradle.behaviour import Behaviour  # noqa: E402
-from safecradle.config import DEFAULTS  # noqa: E402
+from safecradle.config import DEFAULTS, DETECTIONS  # noqa: E402
 from safecradle.live import FrameSource, ZoneAlerts, ZoneTracker, detect_people  # noqa: E402
 from safecradle.render import draw_live  # noqa: E402
 from safecradle.rooms import (find_overlaps, grab_frame, list_rooms, load_room, load_snapshot,  # noqa: E402
@@ -144,7 +144,7 @@ st.html(ui.hero_html("Live view", "Tracks people on the camera feed and shows th
                      "standing in, using a room saved on Room setup. Nothing is recorded."))
 wrist_url = wrist.serve()
 if wrist_url:
-    st.link_button("Open wrist view (the teacher's watch)", wrist_url, icon=":material/watch:")
+    st.link_button("Open wrist view (the teacher's wristband)", wrist_url, icon=":material/vibration:")
 else:
     st.warning(f"The wrist view could not start: port {wrist.PORT} is in use. Close the other copy of the app.")
 
@@ -215,9 +215,12 @@ with st.container(border=True):
               help="Off: everyone counts as a child unless you tag them as the teacher (below the video). "
                    "On: adults and children are told apart by body size once someone is seen whole for about a "
                    "second (\"unsure\" until then). Tags always win.")
-    st.toggle("Detect possible hits, pushes, shaking and face-down sleeping", value=True, key="watch_actions",
-              help="Flags for a person to check, never a verdict. The live frame rate is low, so quick movements "
-                   "can be missed and ordinary play can be flagged.")
+    st.pills("Flag these", list(DETECTIONS), selection_mode="multi", default=DEFAULTS["detect"], key="live_detect",
+             format_func=DETECTIONS.get,
+             help="Click a type to stop or start flagging it; it can be changed while the view runs. Flags are for "
+                  "a person to check, never a verdict. The live frame rate is low, so quick movements "
+                  "can be missed and ordinary play can be flagged. Climbing is only checked on furniture marked "
+                  "No standing.")
 if ss.alert_notify:
     st.html(ui.NOTIFY_SETUP, unsafe_allow_javascript=True)   # runs once per browser tab (it guards itself)
 if o3.button("Clear alerts", icon=":material/delete_sweep:", disabled=not ss.alert_log, width="stretch",
@@ -342,8 +345,8 @@ def live_frame():
             sess["wall0"] = time.time() - t   # tracker time -> clock time, for "there since"
         h, w = frame.shape[:2]
         people = sess["tracker"].update(detect_people(sess["model"], frame, cfg), t, w, h)
-        events = sess["behaviour"].update(people, t, w, h) if ss.get("watch_actions", True) else ()
-        active, new = sess["alerts"].update(people, t, events=events)   # (new: what a phone / watch notifier would send)
+        events = sess["behaviour"].update(people, t, w, h)   # looks only for the types ticked in "Flag these"
+        active, new = sess["alerts"].update(people, t, events=events)   # (new: what a phone / wristband notifier would send)
         wrist.publish(active)
         dashboard_feed.update(active, sess["alerts"].teacher_busy, sess["room"], people)
         if new and ss.get("alert_notify", True):
@@ -380,6 +383,8 @@ def live_frame():
 
 sess = ss.live
 sess["cfg"]["live_roles"] = "auto" if ss.get("guess_roles") else "tagged"   # the tracker reads the same dict
+sess["cfg"]["detect"] = list(ss.get("live_detect", DEFAULTS["detect"]))     # ...and so does Behaviour
+sess["alerts"].climb = "climb" in sess["cfg"]["detect"]
 
 ss.live_page_run = True   # tells live_frame() it is running inside this page run
 live_frame()

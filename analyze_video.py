@@ -1,4 +1,5 @@
 """Command line: python analyze_video.py videos/test.mp4 [--strike_speed 10] [--child 3 --adult 1] [--room "Room 2"]
+                                                     [--detect strike shake climb]
 
 Prints roles and flagged events, and saves annotated.mp4, result.json, events.csv and
 event snapshots in runs/<video>_<id>/. Handy for Claude Code to test videos for you.
@@ -6,7 +7,7 @@ event snapshots in runs/<video>_<id>/. Handy for Claude Code to test videos for 
 import argparse
 import json
 
-from safecradle.config import DEFAULTS
+from safecradle.config import DEFAULTS, DETECTIONS
 from safecradle.pipeline import clear_staff, run
 from safecradle.rooms import list_rooms
 
@@ -15,7 +16,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
     for k, v in DEFAULTS.items():
+        if isinstance(v, list):                    # "detect": its own option below
+            continue
         ap.add_argument(f"--{k}", type=type(v), default=v)
+    ap.add_argument("--detect", nargs="*", choices=list(DETECTIONS), default=DEFAULTS["detect"], metavar="TYPE",
+                    help="what to flag (default: all): " + " ".join(DETECTIONS))
     ap.add_argument("--child", type=int, nargs="*", default=[], help="track IDs to force as child")
     ap.add_argument("--adult", type=int, nargs="*", default=[], help="track IDs to force as adult")
     ap.add_argument("--staff", type=int, help="track ID of a staff member: their shirt colour = adult, others = child")

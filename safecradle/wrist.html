@@ -5,53 +5,169 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Meerkat wrist</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #15171a; font-family: system-ui, Segoe UI, sans-serif; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .strap { width: 150px; height: 70px; background: #2b2e33; border-radius: 18px; }
-  .watch { width: 280px; height: 320px; border-radius: 72px; border: 12px solid #3a3e45; background: #000;
-           display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
-           color: #555; transition: background .2s; margin: -10px 0; position: relative; z-index: 1; }
-  #zone { font-size: 30px; padding: 0 16px; overflow-wrap: anywhere; }
-  #more { font-size: 16px; margin-top: 8px; min-height: 20px; }
-  .watch.on { background: #e8710a; color: #fff; box-shadow: 0 0 60px #e8710a;
-              animation: buzz .5s linear 3, glow 1.6s ease-in-out 1.5s infinite; }
-  .watch.on #zone { font-size: 60px; font-weight: 800; }
-  @keyframes buzz { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-8px) rotate(-2deg); }
-                    40%, 80% { transform: translateX(8px) rotate(2deg); } }
-  @keyframes glow { 50% { box-shadow: 0 0 20px #e8710a; } }
+  /* Brand fonts: served by Streamlit and by the wrist server at the same path. System fonts if they don't load. */
+  @font-face { font-family: "Plus Jakarta Sans"; font-weight: 800; font-display: swap;
+               src: url("/app/static/fonts/plus-jakarta-sans-800-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Inter"; font-weight: 600; font-display: swap;
+               src: url("/app/static/fonts/inter-600-normal.woff2") format("woff2"); }
+
+  :root {
+    --saffron: #EB9423; --saffron-deep: #b8680f; --saffron-light: #f6b55a;
+    --burrow: #2D1E14; --dune: #F7EDDF; --dusk: #89618B;
+    --head: "Plus Jakarta Sans", system-ui, "Segoe UI", sans-serif;
+    --body: Inter, system-ui, "Segoe UI", sans-serif;
+  }
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; overflow: hidden; box-sizing: border-box;
+         background: radial-gradient(ellipse at 50% 45%, #241810 0%, #0c0806 70%); }
+  /* On the review page the wristband sits in its own window beside the video (embed_html adds the class). */
+  html.embed body { border: 1px solid #4A3626; border-radius: 12px; }
+
+  .scaler { transform-origin: 50% 50%; }      /* sized to the window by scale() below */
+  .band { position: relative; display: flex; flex-direction: column; align-items: center; }
+  .band.buzz { animation: buzz .45s linear 3; }
+
+  /* Strap: saffron silicone, shaded so it reads as round. Sits behind the case. */
+  .strap { width: 170px; height: 70px; position: relative; z-index: 0;
+           background: linear-gradient(90deg, var(--saffron-deep) 0%, var(--saffron) 22%, var(--saffron-light) 50%,
+                                       var(--saffron) 78%, var(--saffron-deep) 100%); }
+  .strap::after { content: ""; position: absolute; inset: 0; border-radius: inherit;
+                  background: linear-gradient(180deg, rgba(0,0,0,.35), rgba(0,0,0,0) 45%); }
+  .strap.top { border-radius: 40px 40px 0 0; margin-bottom: -26px; }
+  .strap.bottom { border-radius: 0 0 40px 40px; margin-top: -26px; }
+  .strap.bottom::after { background: linear-gradient(0deg, rgba(0,0,0,.35), rgba(0,0,0,0) 45%); }
+
+  /* Case: dark bronze ("Burrow") metal with a bright edge, like the reference band. */
+  .case { position: relative; z-index: 1; width: 206px; height: 286px; padding: 8px; box-sizing: border-box;
+          border-radius: 50px;
+          background: linear-gradient(150deg, #9a7354 0%, #5a3e2b 18%, var(--burrow) 45%, #4b3423 75%, #8d6a4d 100%);
+          box-shadow: 0 18px 40px rgba(0,0,0,.6), inset 0 1px 1px rgba(255,235,210,.35),
+                      inset 0 -2px 3px rgba(0,0,0,.5); }
+  .case::before { content: ""; position: absolute; inset: 3px; border-radius: 47px; pointer-events: none;
+                  border: 1px solid rgba(255,225,190,.18); }
+
+  /* Glass and screen. */
+  .glass { height: 100%; border-radius: 42px; background: #050302; padding: 14px; box-sizing: border-box;
+           box-shadow: inset 0 0 0 1px rgba(255,255,255,.05), inset 0 0 18px rgba(0,0,0,.9);
+           position: relative; overflow: hidden; }
+  .glass::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+                  background: linear-gradient(160deg, rgba(255,255,255,.07) 0%, rgba(255,255,255,0) 35%); }
+  .screen { height: 100%; border-radius: 28px; background: #000; color: #fff; position: relative;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+            padding: 0 12px; box-sizing: border-box; transition: box-shadow .3s; }
+
+  /* Nothing happening: the screen stays black. Alert: big zone, what it is under it, as on the reference.
+     Words are not split: the title shrinks until its longest word fits (fit() below). */
+  #alert { display: none; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+  #title { font: 800 34px/1.1 var(--head); width: 100%; }
+  #detail { font: 600 22px/1.2 var(--body); color: var(--dune); width: 100%; }
+  #note { font: 600 11px/1.3 var(--body); color: #8a7a6c; margin-top: 4px; min-height: 0; }
+  #more { position: absolute; bottom: 14px; left: 0; right: 0; font: 600 12px/1 var(--body); color: var(--saffron); }
+  .pip { position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+         width: 8px; height: 8px; border-radius: 50%; background: var(--saffron); display: none; }
+
+  .on #alert { display: flex; }
+  .on .pip { display: block; animation: blink 1.2s ease-in-out infinite; }
+  .on .screen { box-shadow: inset 0 0 0 2px rgba(235,148,35,.55), inset 0 0 26px rgba(235,148,35,.28);
+                animation: ring 1.6s ease-in-out infinite; }
+  .on .case { box-shadow: 0 18px 40px rgba(0,0,0,.6), 0 0 46px rgba(235,148,35,.35),
+                          inset 0 1px 1px rgba(255,235,210,.35), inset 0 -2px 3px rgba(0,0,0,.5); }
+
+  @keyframes buzz { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-6px) rotate(-1.5deg); }
+                    40%, 80% { transform: translateX(6px) rotate(1.5deg); } }
+  @keyframes ring { 50% { box-shadow: inset 0 0 0 2px rgba(235,148,35,.25), inset 0 0 12px rgba(235,148,35,.1); } }
+  @keyframes blink { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) {
+    .band.buzz, .on .screen, .on .pip { animation: none; }
+  }
 </style>
 </head>
 <body>
-<div class="strap"></div>
-<div class="watch" id="watch"><div id="zone">Meerkat</div><div id="more"></div></div>
-<div class="strap"></div>
+<div class="scaler" id="scaler">
+<div class="band" id="band">
+  <div class="strap top"></div>
+  <div class="case">
+    <div class="glass">
+      <div class="screen">
+        <span class="pip"></span>
+        <div id="alert">
+          <div id="title"></div>
+          <div id="detail"></div>
+          <div id="note"></div>
+        </div>
+        <div id="more"></div>
+      </div>
+    </div>
+  </div>
+  <div class="strap bottom"></div>
+</div>
+</div>
 <script>
-  const watch = document.getElementById('watch'), zone = document.getElementById('zone'),
+  const band = document.getElementById('band'), title = document.getElementById('title'),
+        detail = document.getElementById('detail'), note = document.getElementById('note'),
         more = document.getElementById('more');
-  let shown = '';
+  let shown = '', fitted = '';
 
-  function show(zones, note) {
-    const top = zones[0] || '';
-    more.textContent = note || (zones.length > 1 ? '+' + (zones.length - 1) + ' more' : '');
+  // Largest size (down to a floor) at which no word is wider than the screen, so "Playzone" never breaks
+  // as "Playzon / e". Below the floor a very long word may still break, rather than spill off the screen.
+  // It also shrinks until the whole message fits between the dot at the top and "+1 more" at the bottom.
+  const box = document.getElementById('alert'), screen = document.querySelector('.screen');
+  function fit(el, max, min) {
+    el.style.overflowWrap = 'normal';
+    const room = screen.clientHeight - 64;
+    for (let px = max; px >= min; px -= 1) {
+      el.style.fontSize = px + 'px';
+      if (el.scrollWidth <= el.clientWidth && box.offsetHeight <= room) return;
+    }
+    el.style.overflowWrap = 'anywhere';
+  }
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => { fitted = ''; });   // brand font: new widths
+
+  // The whole wristband grows or shrinks with its window (the band's own size is its size at scale 1).
+  const scaler = document.getElementById('scaler');
+  function scale() {
+    const pad = parseFloat(getComputedStyle(document.body).paddingTop) || 0;
+    const s = Math.min((innerHeight - pad - 24) / band.offsetHeight, (innerWidth - 24) / band.offsetWidth, 1.6);
+    scaler.style.transform = 'scale(' + Math.max(s, 0.3) + ')';
+  }
+  addEventListener('resize', scale);
+  scale();
+
+  // zones: the alert texts, newest first (the key for "is this a new alert"); cards: {title, detail} for each.
+  function show(zones, cards, extra) {
+    cards = cards && cards.length === zones.length ? cards : zones.map(z => ({ title: z, detail: '' }));
+    const top = zones[0] || '', card = cards[0];
+    more.textContent = zones.length > 1 ? '+' + (zones.length - 1) + ' more' : '';
+    note.textContent = extra || '';
+    if (card) {                                // refreshed every poll: a crowd count can change
+      title.textContent = card.detail ? card.title + ':' : card.title;
+      detail.textContent = card.detail;
+    }
+    band.classList.toggle('on', !!top);        // shown before measuring: hidden text has no width
+    const key = card ? title.textContent + '|' + card.detail : '';
+    if (card && key !== fitted) {
+      fitted = key;
+      title.style.fontSize = '16px';           // detail first (title at its smallest), then the title takes the rest
+      fit(detail, 22, 14);
+      fit(title, 34, 16);
+    }
     if (top === shown) return;
     shown = top;
-    zone.textContent = top || 'Meerkat';
-    zone.style.fontSize = top.length > 8 ? '32px' : '';
-    watch.classList.remove('on');
+    band.classList.remove('buzz');
     if (top) {
-      void watch.offsetWidth;                 // restart the buzz
-      watch.classList.add('on');
+      void band.offsetWidth;                   // restart the buzz
+      band.classList.add('buzz');
       if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
     }
   }
 
   async function poll() {
-    if (window.MEERKAT_SOURCE) {              // embedded on the review page: follows the video instead
+    if (window.MEERKAT_SOURCE) {               // embedded on the review page: follows the video instead
       const s = window.MEERKAT_SOURCE();
-      show(s.zones, s.note);
+      show(s.zones, s.cards, s.note);
     } else {
-      try { show((await (await fetch('/state', { cache: 'no-store' })).json()).zones); }
-      catch (e) { show([]); }
+      try { const s = await (await fetch('/state', { cache: 'no-store' })).json(); show(s.zones, s.cards); }
+      catch (e) { show([], []); }
     }
     setTimeout(poll, 300);
   }

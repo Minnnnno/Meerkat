@@ -9,7 +9,7 @@ import streamlit.components.v1 as components
 
 from safecradle import live_ui as ui
 from safecradle.analyze import analyze
-from safecradle.config import DEFAULTS
+from safecradle.config import DEFAULTS, DETECTIONS
 from safecradle.pipeline import (clear_staff, get_raw, load_staff, room_zones_for, run_dir,
                                  save_staff_from)
 from safecradle import wrist
@@ -19,6 +19,7 @@ from safecradle.rooms import list_rooms
 st.set_page_config(page_title="Meerkat · Clip review", page_icon=ui.FAVICON, layout="wide")
 UPLOADS = Path("uploads"); UPLOADS.mkdir(exist_ok=True)
 VIDEOS = Path("videos"); VIDEOS.mkdir(exist_ok=True)
+UPLOAD_DETECTIONS = [k for k in DETECTIONS if k != "facedown"]   # face down is checked in Live view only
 ss = st.session_state
 ss.setdefault("start", 0)
 ss.setdefault("overrides", {})
@@ -32,6 +33,13 @@ st.html(ui.hero_html("Clip review", "Turns hours of CCTV into a few moments to c
 with st.sidebar:
     st.caption("Settings")
     cfg = dict(DEFAULTS)
+    look_box = st.expander("What to flag", icon=":material/checklist:", expanded=True)
+    look_box.caption("Untick a type to stop flagging it, then press Re-run detection (quick: the pose model "
+                     "does not run again).")
+    cfg["detect"] = [k for k in UPLOAD_DETECTIONS
+                     if look_box.checkbox(DETECTIONS[k], value=k in DEFAULTS["detect"], key=f"detect_{k}")]
+    if not cfg["detect"]:
+        look_box.warning("Nothing ticked: only zone alerts from the chosen room are flagged.", icon=":material/info:")
     pose_box = st.expander("Pose model", icon=":material/accessibility_new:")
     pose_box.caption("Changing these runs the pose model again.")
     cfg["model"] = pose_box.selectbox("Model", ["yolov8n-pose.pt", "yolov8s-pose.pt", "yolov8m-pose.pt"],
@@ -150,44 +158,48 @@ st.html(ui.review_tiles_html(len(res["events"]), max(res["risk"] or [0]), rcfg["
 
 removed = ss.setdefault("removed", set())
 shown = [e for e in res["events"] if e["id"] not in removed]
-left, right = st.columns([3, 2])
-with left:
+player, band = st.columns([3, 1])
+with player:
     st.video(str(out / "annotated.mp4"), start_time=int(ss.start))
     st.html(ui.legend_html())
-    st.markdown("**What the teacher's watch shows** (it lights up as the video reaches each flagged moment; "
-                "events you mark *Looks fine* no longer do)")
+    st.caption("The teacher's wristband (right) lights up as the video reaches each flagged moment. "
+               "Moments you mark *Looks fine* no longer do.")
+with band:
+    # Its own window, as tall as the video (the page inside sets its height once the video is laid out).
     fine = {e["id"] for e in res["events"] if ss.get(f"fb{e['id']}") == "Looks fine"} | removed   # choices from the cards
     components.html(wrist.embed_html(wrist.items(res["events"], fine)), height=420)
-with right:
-    verdicts = [ss.get(f"fb{e['id']}", "Not reviewed") for e in shown]   # choices made on the cards
-    st.html(ui.review_progress_html(len(shown), verdicts.count("Looks fine"), verdicts.count("Concerning")))
-    if removed:
-        if st.button(f"Restore {len(removed)} removed moment{'s' if len(removed) != 1 else ''}", icon=":material/undo:",
-                     type="tertiary"):
-            removed.clear(); st.rerun()
-    if not res["events"]:
-        st.html(ui.nothing_flagged_html())
-    elif not shown:
-        st.html(ui.all_removed_html())
-    for e in shown:
-        with st.container(border=True):
-            a, b = st.columns([2, 3])
-            img = out / "events" / f"event_{e['id']}.jpg"
-            if img.exists():
-                a.image(str(img))
-            a.button("Remove", icon=":material/delete:", key=f"rm{e['id']}", type="tertiary",
-                     on_click=removed.add, args=(e["id"],), help="Take this moment off the list (Restore brings it back)")
-            b.html(ui.event_head_html(e, roles, bool(res.get("room_zones")), rcfg["alert_threshold"]))
-            if b.button("Jump to clip", icon=":material/replay:", key=f"j{e['id']}"):
-                ss.start = max(0, e["start"] - 2); st.rerun()
-            fb = st.segmented_control("Review", ["Not reviewed", "Looks fine", "Concerning"], key=f"fb{e['id']}",
-                                      default="Not reviewed", required=True, format_func=ui.REVIEW_CHOICE.get,
-                                      label_visibility="collapsed", width="stretch") or "Not reviewed"
-            if fb != "Not reviewed":
-                fbp = out / "feedback.json"
-                data = json.loads(fbp.read_text()) if fbp.exists() else {}
-                data[str(e["id"])] = fb
-                fbp.write_text(json.dumps(data))
+
+# ------------------------------------------------------------ flagged for review
+verdicts = [ss.get(f"fb{e['id']}", "Not reviewed") for e in shown]   # choices made on the cards
+st.html(ui.review_progress_html(len(shown), verdicts.count("Looks fine"), verdicts.count("Concerning")))
+if removed:
+    if st.button(f"Restore {len(removed)} removed moment{'s' if len(removed) != 1 else ''}", icon=":material/undo:",
+                 type="tertiary"):
+        removed.clear(); st.rerun()
+if not res["events"]:
+    st.html(ui.nothing_flagged_html())
+elif not shown:
+    st.html(ui.all_removed_html())
+grid = st.columns(2) if shown else []                 # full width now: two cards side by side
+for i, e in enumerate(shown):
+    with grid[i % 2], st.container(border=True):
+        a, b = st.columns([2, 3])
+        img = out / "events" / f"event_{e['id']}.jpg"
+        if img.exists():
+            a.image(str(img))
+        a.button("Remove", icon=":material/delete:", key=f"rm{e['id']}", type="tertiary",
+                 on_click=removed.add, args=(e["id"],), help="Take this moment off the list (Restore brings it back)")
+        b.html(ui.event_head_html(e, roles, bool(res.get("room_zones")), rcfg["alert_threshold"]))
+        if b.button("Jump to clip", icon=":material/replay:", key=f"j{e['id']}"):
+            ss.start = max(0, e["start"] - 2); st.rerun()
+        fb = st.segmented_control("Review", ["Not reviewed", "Looks fine", "Concerning"], key=f"fb{e['id']}",
+                                  default="Not reviewed", required=True, format_func=ui.REVIEW_CHOICE.get,
+                                  label_visibility="collapsed", width="stretch") or "Not reviewed"
+        if fb != "Not reviewed":
+            fbp = out / "feedback.json"
+            data = json.loads(fbp.read_text()) if fbp.exists() else {}
+            data[str(e["id"])] = fb
+            fbp.write_text(json.dumps(data))
 
 # ------------------------------------------------------------ timeline
 st.html(ui.section_html("Risk timeline", "shaded = flagged, dashed line = alert threshold"))

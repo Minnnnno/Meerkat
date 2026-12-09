@@ -10,6 +10,7 @@ import numpy as np
 from .live import (ANKLES, HIPS, body_zone, clean_kp, clear_of_edge, estimate_feet, fit_horizon, kp_mid,
                    person_size, torso_len)
 from .rooms import point_in_zone, rect_points, zone_at, zone_points
+from .config import DETECTIONS
 from .zone_events import ZONE_EVENTS, zone_events
 
 L_SH, R_SH, L_WR, R_WR = 5, 6, 9, 10
@@ -281,7 +282,10 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
     """staff: uniform colours that mark adults.
     zones: furniture tops for climbing ([x1, y1, x2, y2] fractions).
     room_zones: named zones from rooms.py; every event gets e["zone"] = where it happened.
+    cfg["detect"]: the types to flag (strike, push, yank, shake, climb); a type left out is never flagged and
+    does not count towards the risk line. Zone alerts (out of bounds, watch, keep inside) are set per zone instead.
     """
+    look_for = set(cfg.get("detect", DETECTIONS))
     t, tracks = build_tracks(raw, cfg)
     K = len(t)
     roles, horizon = assign_roles(tracks, cfg, overrides, staff, raw["frames"])
@@ -303,6 +307,8 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
     wrist_speed = {}
 
     def bump(k, score, kind, a, c):
+        if kind not in look_for:                          # switched off in the settings
+            return
         score = float(min(100, score))
         hits.append((k, score, kind, int(a), int(c)))
         if score > risk[k]:
@@ -428,7 +434,7 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
     surfaces = [rect_points(z) for z in zones or []]
     surfaces += [zone_points(z) for z in room_zones or [] if z.get("no_standing")]
     for p, r in roles.items():
-        if not surfaces or r["role"] == "ignored":
+        if not surfaces or "climb" not in look_for or r["role"] == "ignored":
             continue
         on = _on_surface(tracks[p], surfaces, raw["video"])
         for k in range(n_climb - 1, K):

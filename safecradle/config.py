@@ -19,8 +19,11 @@ DEFAULTS = {
     "staff_colour_tol": 30.0,      # if a staff uniform colour is set: how close a shirt must be to count as staff
     "min_track_seconds": 0.5,      # ignore tracks shorter than this (flicker)
 
+    # --- What to look for (leave a type out to switch it off; see DETECTIONS) ---
+    "detect": ["strike", "push", "yank", "shake", "climb", "facedown"],
+
     # --- Interaction ---
-    "contact_margin": 0.35,        # wrist counts as touching a child if within 0.35 shoulder-widths of the child's box
+    "contact_margin": 0.35,       # wrist counts as touching a child if within 0.35 shoulder-widths of the child's box
 
     # --- Strike (hit / slap) ---
     "strike_speed": 8.0,           # wrist speed in shoulder-widths per second
@@ -94,3 +97,7 @@ DEFAULTS = {
     # --- Output ---
     "render_width": 960,
 }
+
+# The types "detect" can switch on or off, with their labels. Face down is only checked in Live view.
+DETECTIONS = {"strike": "Strike", "push": "Push", "yank": "Yank", "shake": "Shake", "climb": "Climbing",
+              "facedown": "Face down"}

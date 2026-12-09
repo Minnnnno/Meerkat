@@ -82,10 +82,19 @@ def test_tracker_marks_only_the_tagged_teacher_in_a_task_area():
 def test_wrist_page_shows_zone_names_only():
     url = wrist.serve(port=0)
     wrist.publish([{"zone": "Door", "start": 1.0, "id": 3, "role": "child"}])
-    assert json.loads(urllib.request.urlopen(url + "/state").read()) == {"zones": ["Door"]}
+    assert json.loads(urllib.request.urlopen(url + "/state").read()) == {
+        "zones": ["Door"], "cards": [{"title": "Door", "detail": ""}]}
     assert b"Meerkat" in urllib.request.urlopen(url).read()
+    assert urllib.request.urlopen(url + "/app/static/fonts/inter-600-normal.woff2").read()[:4] == b"wOF2"
     wrist.publish([])
-    assert json.loads(urllib.request.urlopen(url + "/state").read()) == {"zones": []}
+    assert json.loads(urllib.request.urlopen(url + "/state").read()) == {"zones": [], "cards": []}
+
+
+def test_watch_face_shows_where_then_what():
+    assert wrist.card({"zone": "Shelf 1", "kind": "climb"}) == {"title": "Shelf 1", "detail": "Possible climbing"}
+    assert wrist.card({"zone": "outside zones", "kind": "push"}) == {"title": "Check now", "detail": "Possible push"}
+    assert wrist.card({"zone": "Slide", "kind": "crowd", "count": 4, "limit": 3})["detail"] == "Too many: 4 / 3"
+    assert wrist.card({"zone": "Store room", "kind": "out_of_bounds"})["detail"] == "Out of bounds"
 
 
 def test_watch_for_a_recording_skips_events_marked_looks_fine():

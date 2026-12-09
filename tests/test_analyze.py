@@ -489,6 +489,8 @@ def test_main_page_shows_a_result(tmp_path, monkeypatch):
     at.session_state["cfg"], at.session_state["video"] = dict(DEFAULTS), "clip.mp4"
     at.run()
     assert not at.exception
+    assert [c.label for c in at.sidebar.checkbox][:5] == ["Strike", "Push", "Yank", "Shake", "Climbing"]   # What to flag
+    assert all(c.value for c in at.sidebar.checkbox[:5])
     assert [t.label for t in at.tabs] == ["Tuning", "People and roles", "Accuracy", "Downloads"]
     bodies = " ".join(h.proto.body for h in at.get("html"))
     assert "REVIEW" in bodies and "possible strike" in bodies and "in <b>Mat</b>" in bodies
