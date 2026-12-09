@@ -1,0 +1,58 @@
+{
+  "name": "walking out while looking.mp4",
+  "source": "clip walking out while looking.mp4",
+  "zones": [
+    {
+      "id": "zmxfuwxejot4d",
+      "name": "Zone 1",
+      "points": [
+        [
+          0.3379,
+          0.7496
+        ],
+        [
+          0.7863,
+          0.8124
+        ],
+        [
+          0.9111,
+          1.0
+        ],
+        [
+          0.3379,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "zmxfux2pu1gzj",
+      "name": "Door",
+      "points": [
+        [
+          0.5466,
+          0.0586
+        ],
+        [
+          0.7322,
+          0.1116
+        ],
+        [
+          0.7807,
+          0.7614
+        ],
+        [
+          0.4782,
+          0.7104
+        ],
+        [
+          0.5135,
+          0.6161
+        ]
+      ],
+      "kind": "watch",
+      "alert_for": "children",
+      "watch_seconds": 10.0,
+      "busy_seconds": 0.5
+    }
+  ]
+}

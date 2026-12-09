@@ -1,0 +1,57 @@
+{
+  "name": "k1",
+  "source": "clip classroom_loop.mp4",
+  "zones": [
+    {
+      "id": "table1",
+      "name": "Table",
+      "points": [
+        [
+          0.478,
+          0.462
+        ],
+        [
+          0.536,
+          0.452
+        ],
+        [
+          0.542,
+          0.522
+        ],
+        [
+          0.483,
+          0.528
+        ]
+      ],
+      "kind": "watch",
+      "alert_for": "children",
+      "watch_seconds": 10.0,
+      "busy_seconds": 1.0
+    },
+    {
+      "id": "shoes1",
+      "name": "Shoe corner",
+      "points": [
+        [
+          0.73,
+          0.38
+        ],
+        [
+          0.86,
+          0.38
+        ],
+        [
+          0.86,
+          0.5
+        ],
+        [
+          0.73,
+          0.5
+        ]
+      ],
+      "kind": "task",
+      "alert_for": "children",
+      "watch_seconds": 10.0
+    }
+  ]
+}

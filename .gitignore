@@ -1,11 +1,9 @@
-# footage of real people stays off GitHub
-videos/*
-!videos/PUT_TEST_VIDEOS_HERE.txt
+# uploads and pipeline output stay local; the demo clips in videos/ are committed
 uploads/
 runs/
 *.mp4
 *.mov
-*.zones.json
+!videos/*.mp4
 # ...except the replay site's clip: faces blurred, built by replay/build.py, shown with the people's consent
 !site/replay/clip.mp4
 
@@ -18,9 +16,6 @@ __pycache__/
 
 # camera-specific settings
 staff_colour.json
-
-# classroom snapshots and named zones (drawn on real camera views)
-rooms/
 
 # local notes for Claude Code
 CLAUDE.md
