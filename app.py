@@ -5,12 +5,14 @@ from pathlib import Path
 import altair as alt
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from safecradle import live_ui as ui
 from safecradle.analyze import analyze
 from safecradle.config import DEFAULTS
 from safecradle.pipeline import (clear_staff, get_raw, load_staff, room_zones_for, run_dir,
                                  save_staff_from)
+from safecradle import wrist
 from safecradle.render import render
 from safecradle.rooms import list_rooms
 
@@ -147,6 +149,10 @@ left, right = st.columns([3, 2])
 with left:
     st.video(str(out / "annotated.mp4"), start_time=int(ss.start))
     st.html(ui.legend_html())
+    st.markdown("**What the teacher's watch shows** (it lights up as the video reaches each flagged moment; "
+                "events you mark *Looks fine* no longer do)")
+    fine = {e["id"] for e in res["events"] if ss.get(f"fb{e['id']}") == "Looks fine"}   # choices from the cards
+    components.html(wrist.embed_html(wrist.items(res["events"], fine)), height=420)
 with right:
     st.html(ui.section_html("Flagged for review", f"{len(res['events'])} moment{'s' if len(res['events']) != 1 else ''}"))
     if not res["events"]:

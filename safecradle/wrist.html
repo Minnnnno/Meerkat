@@ -30,9 +30,9 @@
         more = document.getElementById('more');
   let shown = '';
 
-  function show(zones) {
+  function show(zones, note) {
     const top = zones[0] || '';
-    more.textContent = zones.length > 1 ? '+' + (zones.length - 1) + ' more' : '';
+    more.textContent = note || (zones.length > 1 ? '+' + (zones.length - 1) + ' more' : '');
     if (top === shown) return;
     shown = top;
     zone.textContent = top || 'Meerkat';
@@ -46,8 +46,13 @@
   }
 
   async function poll() {
-    try { show((await (await fetch('/state', { cache: 'no-store' })).json()).zones); }
-    catch (e) { show([]); }
+    if (window.MEERKAT_SOURCE) {              // embedded on the review page: follows the video instead
+      const s = window.MEERKAT_SOURCE();
+      show(s.zones, s.note);
+    } else {
+      try { show((await (await fetch('/state', { cache: 'no-store' })).json()).zones); }
+      catch (e) { show([]); }
+    }
     setTimeout(poll, 300);
   }
   poll();

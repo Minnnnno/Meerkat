@@ -10,6 +10,7 @@ import numpy as np
 from .live import (ANKLES, HIPS, body_zone, clean_kp, clear_of_edge, estimate_feet, fit_horizon, kp_mid,
                    person_size, torso_len)
 from .rooms import point_in_zone, rect_points, zone_at, zone_points
+from .zone_events import ZONE_EVENTS, zone_events
 
 L_SH, R_SH, L_WR, R_WR = 5, 6, 9, 10
 WRISTS = (L_WR, R_WR)
@@ -231,14 +232,16 @@ def _feet_point(tr, k, t, info, cfg):
     if "ankle_frames" not in tr:
         tr["ankle_frames"] = np.where(~np.isnan(tr["kp"][:, ANKLES, 0]).any(axis=1))[0]   # frames with an ankle seen
     seen = tr["ankle_frames"]
-    full = tr["box"][seen, 3] - tr["box"][seen, 1]                          # heights with the whole body in view
-    hist = {"usual_height": float(np.median(full)) if len(full) else None}
+    if "usual" not in tr:
+        full = tr["box"][seen, 3] - tr["box"][seen, 1]                      # heights with the whole body in view
+        torsos = [x for x in (torso_len(tr["kp"][i]) for i in seen) if x]
+        tr["usual"] = (float(np.median(full)) if len(full) else None, float(np.median(torsos)) if torsos else None)
+    hist = {"usual_height": tr["usual"][0]}
     if len(seen):
         j = int(seen[np.argmin(np.abs(t[seen] - t[k]))])
         hist.update(last_feet=kp_mid(tr["kp"][j], ANKLES), last_hips=kp_mid(tr["kp"][j], HIPS), last_t=float(t[j]))
-        torsos = [x for x in (torso_len(tr["kp"][i]) for i in seen) if x]
-        if torsos:                                   # torso length when the whole body was in view
-            hist.update(torso=float(np.median(torsos)), torso_t=float(t[k]))
+        if tr["usual"][1]:                           # torso length when the whole body was in view
+            hist.update(torso=tr["usual"][1], torso_t=float(t[k]))
     return estimate_feet(tr["kp"][k], tr["box"][k], hist, cfg, float(t[k]), info["width"], info["height"])
 
 
@@ -435,15 +438,19 @@ def analyze(raw, cfg, overrides=None, zones=None, staff=None, room_zones=None):
                     c_hits.append((int(j), 75.0, "climb", int(p), None))
 
 
+    info = raw["video"]
     events = _events(t, hits, raw, cfg, roles, cfg["max_event_seconds"]) + _events(t, c_hits, raw, cfg, roles)
+    events += zone_events(t, tracks, roles, cfg, room_zones,                  # out of bounds, watch, keep inside
+                          lambda pid, k: _zone_of(tracks, (pid, None), k, t, info, cfg, room_zones), raw["frames"])
     events.sort(key=lambda e: e["start"])
     for n, e in enumerate(events, 1):
         e["id"] = n
     for k, score, kind, p, _ in c_hits:
         if score > risk[k]:
             risk[k], rtype[k], rpair[k] = score, kind, (p, None)
-    info = raw["video"]
     for e in events:
+        if e["type"] in ZONE_EVENTS:                 # already placed in the zone it is about
+            continue
         k = int(np.argmin(np.abs(t - e["peak_t"])))
         e["zone"], e["zone_sure"] = _zone_of(tracks, (e["actor"], e["target"]), k, t, info, cfg, room_zones)
     where = [_zone_of(tracks, rpair[k], k, t, info, cfg, room_zones) if rpair[k] else (None, False) for k in range(K)]

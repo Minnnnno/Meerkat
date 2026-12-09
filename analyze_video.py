@@ -46,8 +46,10 @@ def main():
     if not res["events"]:
         print("  none")
     for e in res["events"]:
+        zone_kind = {"out_of_bounds": "zone alert: out of bounds", "watch": "zone alert: stayed in watch zone",
+                     "left": "zone alert: left the area"}.get(e["type"])
         print(f"  #{e['id']}  {e['start']}-{e['end']}s  peak {e['peak_t']}s  risk {e['risk']}  "
-              f"possible {e['type']} - review  person {e['actor']}"
+              f"{zone_kind or 'possible ' + e['type']} - review  person {e['actor']}"
               + (f" -> {e['target']}" if e['target'] is not None else "")
               + (f"  in {e['zone']}" + ("" if e.get("zone_sure", True) else " (estimated)") if e.get("zone")
                  else (("  (outside named zones)" if e.get("zone_sure", True) else "  (zone unclear: feet hidden)")
