@@ -21,6 +21,28 @@ UPLOADS = Path("uploads"); UPLOADS.mkdir(exist_ok=True)
 VIDEOS = Path("videos"); VIDEOS.mkdir(exist_ok=True)
 UPLOAD_DETECTIONS = [k for k in DETECTIONS if k != "facedown"]   # face down is checked in Live view only
 ss = st.session_state
+# Demo clips set up by hand: role fixes by track ID, and which flagged moments stay on the review list
+# (the rest start out removed; Restore brings them back; no "keep" = keep them all). Applied when the clip is analysed.
+CLIP_PRESETS = {
+    "Child Jumping on Shelf Demo.mp4": {
+        "roles": {"1": "adult", "2": "adult", "5": "adult", "6": "child"},
+        "keep": lambda e: e["type"] == "climb" and e.get("zone") == "Shelf 1",
+    },
+    "Child Walking out Demo.mp4": {
+        "roles": {"2": "child", "3": "child", "4": "child"},
+        "keep": lambda e: e["type"] == "out_of_bounds" and e.get("zone") == "Door",
+    },
+    "Child on desk demo.mp4": {
+        "roles": {"3": "adult", "5": "child"},
+        "keep": lambda e: e["type"] == "climb" and e.get("zone") == "Table 1",
+    },
+    "walking out without looking.mp4": {
+        "roles": {"1": "adult", "2": "child", "3": "child"},
+    },
+    "walking out while looking.mp4": {               # trimmed: its first 3 seconds were cut
+        "roles": {"1": "child", "2": "adult", "3": "child"},
+    },
+}
 ss.setdefault("start", 0)
 ss.setdefault("overrides", {})
 
@@ -127,8 +149,9 @@ redo = g2.button("Re-run detection with current settings / roles", icon=":materi
                  disabled="raw" not in ss, width="stretch")
 
 if go or redo:
+    preset = CLIP_PRESETS.get(video_path.name) if go else None
     if go:
-        ss.video, ss.overrides, ss.start = str(video_path), {}, 0
+        ss.video, ss.overrides, ss.start = str(video_path), dict(preset["roles"]) if preset else {}, 0
         ss.removed = set()                           # moments taken off the review list (this session only)
     ss.room = None if room_pick == "None" else room_pick
     look = st.empty()
@@ -140,6 +163,8 @@ if go or redo:
         room_zones = room_zones_for(ss.room)
         ss.result = analyze(ss.raw, cfg, ss.overrides, staff=load_staff(), room_zones=room_zones)
         ss.result["room"], ss.result["room_zones"] = ss.room, room_zones
+        if preset and "keep" in preset:
+            ss.removed = {e["id"] for e in ss.result["events"] if not preset["keep"](e)}
         render(ss.video, ss.raw, ss.result, cfg, out, lambda f, m: bar.progress(min(f, 1.0), m))
         (out / "result.json").write_text(json.dumps({"config": cfg, **ss.result}))
         pd.DataFrame(ss.result["events"]).to_csv(out / "events.csv", index=False)
