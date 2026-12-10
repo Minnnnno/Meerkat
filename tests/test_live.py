@@ -423,7 +423,8 @@ def test_live_page_edit_zones_saves_room(tmp_path, monkeypatch, no_pose_model):
     save_room("Room 2", [DOOR], source="clip c.avi")
     at = AppTest.from_file(PAGE).run()
     assert [c.label for c in at.toggle] == ["Show zones", "Blur faces", "Show estimated feet",
-                                            "Sound & notifications", "Guess adult/child from body size"]
+                                            "Sound & notifications", "Guess adult/child from body size",
+                                            "Telegram alerts"]
     assert at.session_state["live_detect"] == DEFAULTS["detect"]   # "Flag these": every type on by default
     assert at.toggle(key="blur_faces").value is True     # faces blurred unless switched off
     assert at.toggle(key="guess_roles").value is False   # default: everyone a child unless tagged as teacher
