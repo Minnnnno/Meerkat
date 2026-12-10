@@ -78,7 +78,22 @@ Open **Room setup** in the sidebar:
    - **People limit** (the small box at the end of each zone's row, any kind): leave it empty for no limit, or type a number to alert the teacher when more than that many people are in the zone for 2 s (`crowd_hold`), e.g. too many children on the slide. It is one alert for the zone, ending once the count has been back at or under the limit for 2 s. Who counts follows **Alert for**, which shows for any zone with a limit (default Children: everyone but tagged teachers in Live view). The limit shows on the video ("Slide (max 3)") and on the zone's card in Live view ("4 / 3").
 3. Save the room. On the main page pick it under **Room zones**: every flagged event then says where it happened, e.g. "possible push **in Reading corner**".
 
-Rooms are saved in `rooms/` (gitignored, since snapshots show the classroom).
+Rooms are saved in `rooms/` as `<name>.json` plus a `<name>.jpg` snapshot. The demo rooms listed in section 2b-i are committed, so everyone has them after a pull. Rooms you make yourself are not ignored by git either, so check the snapshot shows no one's face before you commit it.
+
+## 2b-i. Demo clips and their rooms
+Each clip in `videos/` has a room in `rooms/` with the same name (a room remembers its clip, so **Clip review** picks it for you). On **Live view**, pick the room and the clip is filled in as the camera source. In every Live view run, **tag the teacher** (their number is drawn on the video) before you look for alerts. Children are the default.
+
+| Clip (`videos/`) | Room (`rooms/`) | What the room sets up | What you should see |
+|---|---|---|---|
+| `Child Walking out Demo.mp4` | Child Walking out Demo | **Door** is **Out of bounds** (children). Shelf 1, Shelf 2, Table 1 are **No standing**. "play mat" is a plain zone. | A child goes through the door: an Out of bounds alert straight away, whatever the teacher is doing. |
+| `Child Jumping on Shelf Demo.mp4` | Child Jumping on Shelf Demo | **Door** is **Watch** (10 s, 3 s when the teacher is busy). Zone 1 is **Keep inside**. Shelf 1, Shelf 2, Table 1 to 3 are **No standing**. | A child climbs onto a shelf or table: a No standing alert. |
+| `Child on desk demo.mp4` | Child on desk demo | Table 1 and Table 2 are **No standing**. Zone 1 and Zone 2 are plain zones. | A child stands on a desk: a No standing alert. |
+| `walking out  without looking.mp4` | walking out  without looking | **Door** is **Watch** (10 s, 0.5 s when the teacher is busy). **Desk** is a **Task area**. | The teacher is busy at the desk, so the child at the door is cued after 0.5 s and the wristband lights up. |
+| `walking out while looking.mp4` | walking out while looking | The same **Door** Watch, with **no Task area**. | The teacher counts as free (watching), so the door wait is 10 s and a quick pass does not alert. |
+
+Both "walking out" clips use the same camera picture. **Meerkat does not see where someone is looking.** The pair works because one room has a Task area ("busy") and the other does not ("free"). Run the same clip in both rooms to show the difference.
+
+Two older rooms have no clip in the repository: `k1` (made for `classroom_loop.mp4`: a **Watch** table and a **Task** shoe corner) and `main_room` (made for a HeyGen clip: tables set to **No standing**). Use them as examples only.
 
 ## 2c. Live view: see which zone each person is in
 Open **Live view** in the sidebar, pick a saved room and press **Start**.
