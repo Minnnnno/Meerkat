@@ -39,13 +39,69 @@ def test_alert_text_says_what_where_and_when():
     assert text == "Meerkat: Out of bounds\nChild 3 in Kitchen\nRoom K1 · 14:02"
 
 
-def test_alerts_are_sent_to_the_chat():
+def notifier(fake):
+    return telegram.TelegramNotifier("TOKEN", "42", opener=fake, sleep=lambda s: None, watch_every=None)
+
+
+def test_new_alerts_alone_send_nothing():
     fake = FakeTelegram()
-    n = telegram.TelegramNotifier("TOKEN", "42", opener=fake, sleep=lambda s: None)
-    n.alerts([ALERT], "K1")
+    n = notifier(fake)
+    n.alerts([{**ALERT, "wall": 1000, "seen": 1.0}], "K1")
+    n.check(at=1010)
+    time.sleep(0.05)
+    assert fake.calls == []
+
+
+def test_stuck_high_risk_alert_asks_for_a_floater_once():
+    fake = FakeTelegram()
+    n = notifier(fake)
+    a = {**ALERT, "wall": 1000, "seen": 1.0}
+    n.alerts([a], "K1")
+    for i, at in enumerate(range(1010, 1130, 10)):     # still going on: ZoneAlerts keeps updating "seen"
+        a["seen"] = 2.0 + i
+        n.check(at=at)
+    n.check(at=1125)
     assert wait_for(lambda: n.sent == 1)
     method, params = fake.calls[0]
-    assert method == "sendMessage" and params["chat_id"] == "42" and "Kitchen" in params["text"]
+    assert method == "sendMessage" and params["chat_id"] == "42"
+    assert params["text"].startswith("Meerkat: floater needed\nOut of bounds · Child 3 in Kitchen\nGoing on for 2 min")
+    a["seen"] = 99.0
+    n.check(at=1200)
+    time.sleep(0.05)
+    assert len(fake.calls) == 1
+
+
+def test_resolved_or_stopped_alerts_send_nothing():
+    fake = FakeTelegram()
+    n = notifier(fake)
+    done = {**ALERT, "wall": 1000, "seen": 1.0}
+    frozen = {**ALERT, "id": 4, "wall": 1000, "seen": 1.0}     # camera stopped: never updated again
+    watch = {**ALERT, "id": 5, "kind": "watch", "wall": 1000, "seen": 1.0}   # not high risk
+    n.alerts([done, frozen, watch], "K1")
+    done["end"] = 5.0
+    for at in range(1010, 1200, 10):
+        watch["seen"] = at
+        n.check(at=at)
+    time.sleep(0.05)
+    assert fake.calls == [] and n._open == []
+
+
+def test_too_many_high_risk_alerts_at_once_asks_once():
+    fake = FakeTelegram()
+    n = notifier(fake)
+    many = [{**ALERT, "id": i, "wall": 1000, "seen": 1.0} for i in range(11)]
+    n.alerts(many[:10], "K1")
+    n.check(at=1001)
+    n.alerts(many[10:], "K1")
+    n.check(at=1002)
+    n.check(at=1003)
+    assert wait_for(lambda: n.sent == 1)
+    assert fake.calls[0][1]["text"].startswith("Meerkat: floater needed\n11 high-risk alerts at once\nRoom K1")
+    many[0]["end"] = 3.0          # back to 10: the next time it goes over asks again
+    n.check(at=1004)
+    n.alerts([{**ALERT, "id": 20, "wall": 1004, "seen": 1.0}], "K1")
+    n.check(at=1005)
+    assert wait_for(lambda: n.sent == 2)
 
 
 def test_burst_of_alerts_becomes_one_message():
@@ -62,7 +118,8 @@ def test_nothing_sent_without_setup():
     fake = FakeTelegram()
     n = telegram.TelegramNotifier("", "", opener=fake)
     n.alerts([ALERT])
-    assert not n.ready and fake.calls == []
+    n.check(at=10_000)
+    assert not n.ready and fake.calls == [] and n._open == []
 
 
 def test_errors_never_show_the_token():
