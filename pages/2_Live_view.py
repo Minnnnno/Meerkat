@@ -220,7 +220,8 @@ with st.container(border=True):
     tg_ready = telegram.notifier().ready
     st.toggle("Telegram alerts", value=tg_ready and bool(DEFAULTS["telegram_alerts"]), key="telegram_on",
               disabled=not tg_ready,
-              help="Send each new alert to Telegram as a short text message (no pictures). "
+              help="Ask for a floater on Telegram (text only, no pictures) when a high-risk alert goes on for 2 minutes "
+                   "or more than 10 go on at once. "
                    + ("" if tg_ready else "Not set up yet: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to the "
                                            ".env file (see meerkat/telegram.py), then restart the app."))
     st.pills("Flag these", list(DETECTIONS), selection_mode="multi", default=DEFAULTS["detect"], key="live_detect",

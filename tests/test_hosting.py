@@ -34,6 +34,23 @@ def test_old_workspaces_are_deleted(tmp_path):
     assert not old.exists() and new.exists()
 
 
+def test_only_committed_demo_clips_are_deployed():
+    """A local videos/ folder may hold other footage: only the listed demo clips may reach the public app."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    lines = (root / ".vercelignore").read_text(encoding="utf-8").splitlines()
+    assert "videos/*" in lines
+    allowed = {l[1:] for l in lines if l.startswith("!videos/")}
+    assert allowed and all((root / name).is_file() for name in allowed)
+    if shutil.which("git"):
+        tracked = subprocess.run(["git", "ls-files", "videos/*.mp4"], cwd=root, capture_output=True, text=True).stdout
+        assert set(tracked.split("\n")) - {""} <= allowed, "add new demo clips to .vercelignore"
+    docker = (root / ".dockerignore").read_text(encoding="utf-8").split()
+    assert ".env" in docker and ".env*" in docker
+
+
 def test_inline_media_puts_the_file_in_the_address(monkeypatch):
     from streamlit.runtime.media_file_storage import MediaFileKind
     from streamlit.runtime.memory_media_file_storage import MemoryMediaFileStorage
