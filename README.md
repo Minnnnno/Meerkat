@@ -275,7 +275,6 @@ Vercel runs it as a container (`Dockerfile.vercel`, a beta feature). **Deploy** 
 Limits on Vercel's free plan:
 - Uploads are limited to **4 MB** (the demo clips can be picked from the list, whatever their size).
 - The connection is cut after **5 minutes**: the page then starts over, so analyse and review within that time.
-- A download or video can occasionally fail to load; press **Analyse video** again.
 - Analysing a 15 second clip takes about a minute and a half.
 
 Without these limits: Streamlit Community Cloud (share.streamlit.io, **Create app**, main file `cloud.py`, Python 3.12).

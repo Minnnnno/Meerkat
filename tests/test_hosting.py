@@ -32,3 +32,15 @@ def test_old_workspaces_are_deleted(tmp_path):
     os.utime(old, (then, then))
     hosting.clear_old(tmp_path)
     assert not old.exists() and new.exists()
+
+
+def test_inline_media_puts_the_file_in_the_address(monkeypatch):
+    from streamlit.runtime.media_file_storage import MediaFileKind
+    from streamlit.runtime.memory_media_file_storage import MemoryMediaFileStorage
+    monkeypatch.setattr(MemoryMediaFileStorage, "get_url", MemoryMediaFileStorage.get_url)   # restored afterwards
+    hosting.inline_media()
+    store = MemoryMediaFileStorage("/media")
+    file_id = store.load_and_get_id(b"abc", "video/mp4", MediaFileKind.MEDIA)
+    assert store.get_url(file_id) == "data:video/mp4;base64,YWJj"
+    file_id = store.load_and_get_id(b"abc", "text/csv", MediaFileKind.DOWNLOADABLE, "events.csv")
+    assert store.get_url(file_id) == "data:text/csv;filename=events.csv;base64,YWJj"

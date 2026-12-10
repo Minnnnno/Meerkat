@@ -4,6 +4,7 @@ Locally (streamlit run app.py) nothing changes: the usual uploads/, runs/, rooms
 Online, many people share one server, so each browser session gets its own copy under the temp folder, started
 from the rooms that ship with the app. Workspaces left behind are deleted after KEEP_HOURS.
 """
+import base64
 import os
 import shutil
 import tempfile
@@ -11,6 +12,7 @@ import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 from . import pipeline, rooms
 from .config import hosted
@@ -44,3 +46,34 @@ def workspace(state):
         (d / "rooms").mkdir(parents=True, exist_ok=True)
     os.utime(d)                                    # in use: keep it
     return SimpleNamespace(uploads=d / "uploads", runs=d / "runs", rooms=d / "rooms", staff=d / "staff_colour.json")
+
+
+# A data: address has no file name, so a download would be saved as "download": give it the name noted in it.
+NAME_DOWNLOADS_JS = """<script>
+if (!window.meerkatNames) {
+  window.meerkatNames = true;
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    const name = /^data:[^,]*;filename=([^;,]+)/.exec(this.href || "");
+    if (name) this.download = decodeURIComponent(name[1]);
+    return click.call(this);
+  };
+}
+</script>"""
+
+
+def inline_media():
+    """Put videos, pictures and downloads inside the page, as data: addresses.
+
+    Streamlit normally serves them from /media, out of the memory of the server that made them. Where requests can
+    reach another copy of the server (Vercel), that fails with "not found": the video stays at 0:00. Sent this way
+    they travel over the page's own connection, which always goes to the right copy.
+    """
+    from streamlit.runtime.memory_media_file_storage import MemoryMediaFileStorage
+
+    def get_url(self, file_id):
+        f = self.get_file(file_id)
+        name = f";filename={quote(f.filename)}" if f.filename else ""        # downloads only
+        return f"data:{f.mimetype}{name};base64,{base64.b64encode(f.content).decode()}"
+
+    MemoryMediaFileStorage.get_url = get_url

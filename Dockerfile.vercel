@@ -6,6 +6,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 ENV YOLO_CONFIG_DIR=/tmp/ultralytics MPLCONFIGDIR=/tmp/matplotlib
+# Videos and pictures go inside the page: Vercel may send a /media request to another copy of the server.
+ENV MEERKAT_INLINE_MEDIA=1
 RUN python -c "from ultralytics import YOLO; YOLO('yolov8n-pose.pt')"
 # Vercel caps a request at 4.5 MB, so the uploader says 4 MB instead of failing half way.
 CMD streamlit run cloud.py --server.port ${PORT:-80} --server.address 0.0.0.0 --server.headless true --server.maxUploadSize 4 --browser.gatherUsageStats false
