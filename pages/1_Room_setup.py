@@ -17,7 +17,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # project root, so meerkat imports work
 from meerkat import live_ui as ui  # noqa: E402
-from meerkat import privacy  # noqa: E402
+from meerkat import hosting, privacy  # noqa: E402
 from meerkat.config import DEFAULTS  # noqa: E402
 from meerkat.live import FrameSource  # noqa: E402
 from meerkat.rooms import (find_overlaps, grab_frame, list_rooms, load_room, load_snapshot,  # noqa: E402
@@ -28,6 +28,8 @@ st.set_page_config(page_title="Meerkat · Room setup", page_icon=ui.FAVICON, lay
 ui.page_chrome(st)
 ss = st.session_state
 VIDEOS = Path("videos")
+WORK = hosting.workspace(ss)      # online: this visitor's own rooms
+HOSTED = hosting.hosted()         # online there is no camera to preview
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
 
 
@@ -106,6 +108,26 @@ def preview_frame():
             return
 
 
+def camera_tab():
+    """The Live camera tab (not shown online)."""
+    src = st.text_input("Camera", "0", help="0 = this computer's webcam, or the camera's stream address, "
+                                            "e.g. rtsp://user:pass@192.168.1.20/stream")
+    running = "preview" in ss and not ss.preview["src"].closed
+    b1, b2, b3 = st.columns(3)
+    b1.button("Start preview", on_click=start_preview, args=(src,), disabled=running or not src.strip(),
+              type="secondary" if running else "primary", width="stretch")
+    b2.button("Take picture", icon=":material/photo_camera:", on_click=take_picture, disabled=not running,
+              type="primary" if running else "secondary", width="stretch")
+    b3.button("Stop preview", on_click=stop_preview, disabled=not running, width="stretch")
+    if ss.get("preview_error"):
+        st.error(ss.pop("preview_error"))
+    if running:
+        _, middle, _ = st.columns([1, 4, 1])
+        with middle:
+            ss.preview_page_run = True
+            preview_frame()
+
+
 ss.setdefault("zones", [])
 ss.setdefault("snap", None)
 ss.setdefault("source", None)
@@ -113,9 +135,9 @@ ss.setdefault("doc", 0)        # bumped when another room is opened: the editor 
 ss.setdefault("shape_warn", None)
 if ss.get("pending_room"):   # open a saved room before any widget is drawn
     name = ss.pop("pending_room")
-    room = load_room(name)
+    room = load_room(name, WORK.rooms)
     ss.zones, ss.source, ss.room_name = room["zones"], room.get("source"), room["name"]
-    ss.snap = load_snapshot(name)
+    ss.snap = load_snapshot(name, WORK.rooms)
     ss.zones_dirty, ss.shape_warn = False, None
     ss.doc += 1
 
@@ -124,37 +146,26 @@ if "taken" in ss:               # picture taken from the preview, before the pag
 
 # ---------------------------------------------------------------- page
 st.html(ui.hero_html("Room setup", "Draw the areas of the room on the camera view and name them. Flagged events "
-                     "then say which zone they happened in. Everything stays on this computer."))
+                     "then say which zone they happened in."
+                     + ("" if HOSTED else " Everything stays on this computer.")))
 
-st.html(ui.step_html(1, "Get a picture of the room", "live camera, a clip, a photo or a saved room",
+st.html(ui.step_html(1, "Get a picture of the room", ("" if HOSTED else "live camera, ") + "a clip, a photo or a saved room",
                      done=ss.snap is not None))
 with st.expander("Picture source" if ss.snap is None else "Change the picture, or open another saved room",
                  expanded=ss.snap is None, icon=":material/photo_camera:"):
     if ss.zones:
         st.caption(f"Your {len(ss.zones)} zones are kept when you take a new picture: use this when the lighting "
                    "changed or the camera was re-aimed slightly. Opening a saved room replaces them.")
-    live, clip, photo, saved = st.tabs(["Live camera", "Video clip", "Photo", "Saved rooms"])
-    with live:
-        src = st.text_input("Camera", "0", help="0 = this computer's webcam, or the camera's stream address, "
-                                                "e.g. rtsp://user:pass@192.168.1.20/stream")
-        running = "preview" in ss and not ss.preview["src"].closed
-        b1, b2, b3 = st.columns(3)
-        b1.button("Start preview", on_click=start_preview, args=(src,), disabled=running or not src.strip(),
-                  type="secondary" if running else "primary", width="stretch")
-        b2.button("Take picture", icon=":material/photo_camera:", on_click=take_picture, disabled=not running,
-                  type="primary" if running else "secondary", width="stretch")
-        b3.button("Stop preview", on_click=stop_preview, disabled=not running, width="stretch")
-        if ss.get("preview_error"):
-            st.error(ss.pop("preview_error"))
-        if running:
-            _, middle, _ = st.columns([1, 4, 1])
-            with middle:
-                ss.preview_page_run = True
-                preview_frame()
+    names = ["Video clip", "Photo", "Saved rooms"]
+    *live, clip, photo, saved = st.tabs(names if HOSTED else ["Live camera"] + names)
+    if live:
+        with live[0]:
+            camera_tab()
     with clip:
         clips = sorted(p.name for p in VIDEOS.glob("*") if p.suffix.lower() in VIDEO_EXTS) if VIDEOS.exists() else []
         if clips:
-            name = st.selectbox("Clip in videos/", clips, help="Use the clip you will analyse, so the zones match its view.")
+            name = st.selectbox("Demo clip" if HOSTED else "Clip in videos/", clips,
+                                help="Use the clip you will analyse, so the zones match its view.")
             if st.button("Use first frame"):
                 use_frame(grab_frame(VIDEOS / name), f"clip {name}")
         else:
@@ -168,7 +179,7 @@ with st.expander("Picture source" if ss.snap is None else "Change the picture, o
             else:
                 use_frame(frame, "photo")
     with saved:
-        rooms = list_rooms()
+        rooms = list_rooms(WORK.rooms)
         if rooms:
             pick = st.selectbox("Saved rooms", rooms)
             if st.button("Open room"):
@@ -178,7 +189,7 @@ with st.expander("Picture source" if ss.snap is None else "Change the picture, o
             st.caption("No saved rooms yet.")
 
 if ss.snap is None:
-    st.info("Start by taking a picture from the live camera, a clip or a photo.")
+    st.info("Start by taking a picture from " + ("" if HOSTED else "the live camera, ") + "a clip or a photo.")
     st.stop()
 
 st.html(ui.step_html(2, "Draw and name the zones", "drag to draw, drag corners to follow the floor",
@@ -199,9 +210,10 @@ if s2.button("Save room", type="primary", width="stretch"):
     elif find_overlaps(ss.zones):
         st.error("Some zones overlap (shown in red). Fix them before saving.")
     else:
-        existed = name in list_rooms()
-        save_room(name, ss.zones, ss.snap, ss.source)
+        existed = name in list_rooms(WORK.rooms)
+        save_room(name, ss.zones, ss.snap, ss.source, WORK.rooms)
         ss.zones_dirty = False
         st.success(f"{'Updated' if existed else 'Saved'} '{name}' with {len(ss.zones)} zones. "
-                   "Pick it under **Room zones** on the main page, or on **Live view**.")
+                   "Pick it under **Room zones** on " +
+                   ("the Clip review page." if HOSTED else "the main page, or on **Live view**."))
 s3.caption(":orange[Unsaved changes]" if ss.get("zones_dirty") else "")

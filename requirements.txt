@@ -8,3 +8,7 @@ altair==6.3.0
 imageio==2.38.2
 imageio-ffmpeg==0.8.2
 pytest==9.2.0
+
+# The online demo's server (Linux, Python 3.12): the CPU build of PyTorch, not the multi-GB GPU one
+torch @ https://download.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and python_version == "3.12"
+torchvision @ https://download.pytorch.org/whl/cpu/torchvision-0.29.2%2Bcpu-py3-none-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and python_version == "3.12"

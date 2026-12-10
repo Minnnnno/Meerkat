@@ -20,4 +20,4 @@
 .replay-wrist .hint { font-size: 13px; margin-top: 6px; }
 
 /* Things that need the centre's computer: not offered here. */
-body.replay #c-edit, body.replay #c-new, body.replay #demo-toggle, body.replay #demo { display: none !important; }
+body.replay #c-clear, body.replay #demo-toggle, body.replay #demo { display: none !important; }

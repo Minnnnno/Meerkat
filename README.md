@@ -266,39 +266,51 @@ python analyze_video.py videos/test1.mp4 --room "Room 2"     # report the named 
 Prints people, roles and flagged events. Saves `annotated.mp4`, `events.csv`, `result.json` and
 event snapshots under `runs/`.
 
-## 3b. Online demo: the replay site (Vercel)
-Vercel and other free hosts can't run the pose model or a camera, so the online demo is a **replay**: detection runs
-once on this computer, on a recorded clip, and the website plays that clip back with what Live view showed at each
-moment. Alerts, the teacher's **Busy** badge, the wristband and the dashboard's This week / End of day tabs all work,
-with no server behind them. The page says so at the top: *"Replay of a recorded classroom session. Live mode runs on
-the centre's computer, see README."* Live mode is everything above (sections 2–2d, or `python dashboard/server.py`).
+## 3b. Online demo: the app on Vercel
 
-What's in it: `videos/IMG_5314.mp4` (staged, teammates' consent): the teacher works at the craft table (a **Task
-area**, so they are **Busy**), children play at the chair stack (a **Watch** zone: cued after 3 s while the teacher is
-busy) and one climbs onto the table (a **No standing** outline). The room is `replay/demo_room.json`. Possible
-strike / push checks are left out of this clip (`--no-behaviour`): it has no hitting, and they misfire on a child
-getting up quickly.
+`cloud.py` is the same app without Live view and the webcam: Clip review (with upload), Room setup (from a clip, a photo or a saved room) and End of day. Each visitor gets their own temporary uploads, rooms and staff colour, started from the rooms in `rooms/`. Try it here with `streamlit run cloud.py`. Upload staged clips only.
 
-**Rebuild it** (about 2 minutes, CPU is fine), after changing the detection, the zones or the dashboard's page:
+Vercel runs it as a container (`Dockerfile.vercel`, a beta feature). **Deploy** from this folder: `npx vercel login`, then `npx vercel --prod`. `.vercelignore` limits the upload to what the app needs.
+
+Limits on Vercel's free plan:
+- Uploads are limited to **4 MB** (the demo clips can be picked from the list, whatever their size).
+- The connection is cut after **5 minutes**: the page then starts over, so analyse and review within that time.
+- A download or video can occasionally fail to load; press **Analyse video** again.
+- Analysing a 15 second clip takes about a minute and a half.
+
+Without these limits: Streamlit Community Cloud (share.streamlit.io, **Create app**, main file `cloud.py`, Python 3.12).
+
+## 3c. Backup: the replay site (any static host)
+If the app can't be hosted, there is also a **replay** of the demo
+clips: detection runs once on this computer, and the website plays each clip with what Live view shows at each
+moment. The page says so at the top: *"Replay of a recorded classroom session. Live mode runs on the centre's
+computer, see README."* Live mode is everything above (sections 2–2d, or `python dashboard/server.py`).
+
+- **Rooms and clips:** every room in `rooms/` whose clip is in `videos/` (the five in section 2b-i), with the zones
+  as saved. The teacher in each clip is listed in `replay/teachers.json`.
+- **What works:** alerts, the teacher's **Busy** badge, the wristband, **Edit zones**, **New room**, tagging a
+  teacher, running a room on another clip, and the dashboard's This week / End of day tabs (sample history). After a
+  change, the same zone code as `meerkat/` runs in the visitor's browser (Pyodide, downloaded from jsDelivr the
+  first time; allow a few seconds). Changes stay in that browser; **Reset demo** puts the saved rooms back.
+- **End of day:** Nursery 2, Kindergarten 1 and Infant care show today's cues from the clips' alerts
+  (`CLIP_DAY` in `replay/build.py` says which clip stands for which room, and at what time). Ratings are kept in the
+  visitor's browser. Earlier days are sample history.
+- **Not here:** anything that needs a camera (webcam source, new picture), and **Clear alerts**.
+- **Possible hits & face down** is a switch, off by default: no demo clip has hitting, and these checks misfire on
+  quick movements.
+
+**Rebuild it** (a few minutes, CPU is fine), after changing the clips, rooms, detection or the dashboard's page:
 ```
-python replay/build.py videos/IMG_5314.mp4 --teacher 2 --no-behaviour
+python replay/build.py
 python -m http.server -d site 8090        # check it: http://localhost:8090
 ```
-`--teacher 2` tags track 2 as the teacher, as **Tag as teacher** does in Live view (the number is drawn on the
-video). It writes `site/`: the dashboard's page files, `replay.js` (answers the page's `/api/...` calls from files),
-`site/replay/clip.mp4` (camera picture with **faces blurred** beside the model's view) and `timeline.json`, and
-`site/data/` (the sample history). Only the blurred clip is kept: **watch it through before publishing** and check
-every face is pixelated. To change only the page or sample data, without re-running detection:
+It writes `site/`: the dashboard's page files, `replay.js` (answers the page's `/api/...` calls), the zone code the
+browser runs (`site/py/`), and for each clip the video with **faces blurred**, the detections and the alerts.
+Only blurred video is written: **watch each clip through before publishing** and check every face is pixelated.
+To change only zones, teachers, the page or sample data, without re-running detection:
 `python replay/build.py --site-only`.
 
-**Deploy** (commit `site/` first; `vercel.json` says to serve it as it is, with no build step):
-- **From GitHub (easiest for the team):** on vercel.com, **Add New → Project**, import this repository, leave the
-  settings as they are and **Deploy**. Every push to the branch redeploys it.
-- **From this computer:** `npx vercel login`, then `npx vercel --prod` in this folder. `.vercelignore` makes sure only
-  `site/` is uploaded: never `videos/`, `rooms/` or `.env`.
-
-Backup if Vercel is down: the same `site/` folder works on any static host (Netlify drop, GitHub Pages, a Hugging
-Face Space set to "Static"). Last resort: the Cloudflare tunnel to the real app on this computer.
+The `site/` folder works on any static host (Netlify drop, GitHub Pages, a Hugging Face Space set to "Static").
 
 ## 4. Filming test clips
 - Camera high in a corner looking down, like real CCTV. Whole bodies in frame.

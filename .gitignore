@@ -4,8 +4,8 @@ runs/
 *.mp4
 *.mov
 !videos/*.mp4
-# ...except the replay site's clip: faces blurred, built by replay/build.py, shown with the people's consent
-!site/replay/clip.mp4
+# ...except the replay site's clips: faces blurred, built by replay/build.py, shown with the people's consent
+!site/replay/*.mp4
 
 # secrets, environment, downloaded models
 .env
@@ -19,3 +19,5 @@ staff_colour.json
 
 # local notes for Claude Code
 CLAUDE.md
+.vercel
+.env*
