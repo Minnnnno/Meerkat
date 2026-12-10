@@ -1,0 +1,13 @@
+# Never bake secrets or local files into an image built from Dockerfile.vercel on a laptop.
+# (Vercel uploads only what .vercelignore allows; this covers a local `docker build`.)
+.env
+.env*
+.venv/
+.git/
+.vercel/
+runs/
+uploads/
+**/__pycache__
+.pytest_cache/
+.streamlit/secrets.toml
+staff_colour.json

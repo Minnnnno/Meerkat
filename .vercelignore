@@ -10,6 +10,13 @@ pages/2_Live_view.py
 !meerkat
 !rooms
 !videos
+# only the committed demo clips: anything else in a local videos/ folder would become a public "demo clip"
+videos/*
+!videos/Child Jumping on Shelf Demo.mp4
+!videos/Child Walking out Demo.mp4
+!videos/Child on desk demo.mp4
+!videos/walking out while looking.mp4
+!videos/walking out without looking.mp4
 !static
 !.streamlit
 .streamlit/secrets.toml

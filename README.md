@@ -149,13 +149,17 @@ Faces are blurred (pixelated) by default, everywhere the app shows or saves a pi
 - **Limits:** a person the model does not detect at all (very small, mostly hidden, unusual pose) is not blurred; in the video this is the same person who would also get no box or role. Room snapshots saved before blurring was added are not blurred: take the picture again on Room setup and save.
 
 ## 2e. Telegram alerts
-Live view and the dashboard's Camera tab can send each new alert to a Telegram chat as a short text message:
+Live view and the dashboard's Camera tab can ask for a floater (spare staff) in a Telegram chat. Not every alert is
+sent: only a high-risk one (out of bounds, climbing, possible strike / push / yank / shake, face down) that has gone
+on for **2 minutes** without being resolved, or **more than 10** high-risk alerts going on at once:
 ```
-Meerkat: Out of bounds
-Child 3 in Kitchen
+Meerkat: floater needed
+Out of bounds · Child 3 in Kitchen
+Going on for 2 min
 Room K1 · 14:02
 ```
-No pictures are sent. Until the steps below are done, nothing is sent and the app works as before.
+Watch zones and people limits never send one; they show on the wrist view and in Live view. Change the timings with
+`STUCK_AFTER` and `TOO_MANY` in `meerkat/telegram.py`. No pictures are sent. Until the steps below are done, nothing is sent and the app works as before.
 
 **1. Create the bot** (on your phone or desktop Telegram)
 1. Search for **@BotFather** (it has a blue tick) and open the chat.
@@ -202,7 +206,8 @@ running). Live view's **Telegram alerts** switch is now on; switch it off to pau
 - *HTTP 401 Unauthorized:* the token is wrong or was revoked. Copy it again from BotFather.
 - *HTTP 400 chat not found* or *HTTP 403:* the chat ID is wrong, or the bot was never started in that chat (a bot cannot
   message someone first) or was removed from the group.
-- A burst of alerts arrives as one message, so Telegram does not slow the bot down.
+- *Test passed but nothing comes during Live view:* that is expected until a high-risk alert has gone on for 2 minutes
+  (see above). A burst of floater requests arrives as one message, so Telegram does not slow the bot down.
 
 Anything sent is stored on Telegram's servers. Use a private chat or a staff-only group.
 

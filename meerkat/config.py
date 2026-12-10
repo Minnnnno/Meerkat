@@ -59,7 +59,7 @@ DEFAULTS = {
     "climb_seconds": 0.7,          # feet must stay on the marked surface this long
 
     # --- Alerts ---
-    "telegram_alerts": 1,          # 1 = send each new live alert to Telegram, once a bot is set up (see telegram.py)
+    "telegram_alerts": 1,          # 1 = ask for a floater on Telegram when high-risk alerts pile up (see telegram.py)
     "alert_threshold": 60,         # risk score (0-100) that creates an event
     "merge_gap": 1.0,              # merge alerts for the same two people closer than this many seconds
     "max_event_seconds": 10.0,     # split contact events longer than this, so each is a short clip
