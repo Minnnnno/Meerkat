@@ -1,4 +1,21 @@
-# Deploy only the built replay site: never the raw videos, .env, rooms/ or anything else.
+# Upload only what the online app needs: never .env, Live view, tests or local runs and uploads.
 /*
-!site
+!Dockerfile.vercel
 !vercel.json
+!requirements.txt
+!cloud.py
+!app.py
+!pages
+pages/2_Live_view.py
+!meerkat
+!rooms
+!videos
+!static
+!.streamlit
+.streamlit/secrets.toml
+!dashboard
+dashboard/*
+!dashboard/static
+dashboard/static/*
+!dashboard/static/brand
+**/__pycache__

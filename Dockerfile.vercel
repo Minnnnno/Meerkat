@@ -1,0 +1,11 @@
+# The online demo on Vercel: cloud.py (the app without Live view or the webcam) in a container. See README 3b.
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+ENV YOLO_CONFIG_DIR=/tmp/ultralytics MPLCONFIGDIR=/tmp/matplotlib
+RUN python -c "from ultralytics import YOLO; YOLO('yolov8n-pose.pt')"
+# Vercel caps a request at 4.5 MB, so the uploader says 4 MB instead of failing half way.
+CMD streamlit run cloud.py --server.port ${PORT:-80} --server.address 0.0.0.0 --server.headless true --server.maxUploadSize 4 --browser.gatherUsageStats false

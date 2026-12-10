@@ -68,7 +68,8 @@ def test_every_demo_teacher_belongs_to_a_room():
     assert set(teachers) <= rooms
 
 
-def test_only_the_site_is_deployed():
+def test_vercel_runs_the_app_without_live_view_or_secrets():
     ignore = (ROOT / ".vercelignore").read_text(encoding="utf-8").split()
-    assert "/*" in ignore and "!site" in ignore
-    assert json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))["outputDirectory"] == "site"
+    assert ignore[ignore.index("/*") + 1:].count("!.env") == 0 and "pages/2_Live_view.py" in ignore
+    assert json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))["framework"] == "container"
+    assert "streamlit run cloud.py" in (ROOT / "Dockerfile.vercel").read_text(encoding="utf-8")

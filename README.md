@@ -266,8 +266,22 @@ python analyze_video.py videos/test1.mp4 --room "Room 2"     # report the named 
 Prints people, roles and flagged events. Saves `annotated.mp4`, `events.csv`, `result.json` and
 event snapshots under `runs/`.
 
-## 3b. Online demo: the replay site (Vercel)
-Vercel and other free hosts can't run the pose model or a camera, so the online demo is a **replay** of the demo
+## 3b. Online demo: the app on Vercel
+
+`cloud.py` is the same app without Live view and the webcam: Clip review (with upload), Room setup (from a clip, a photo or a saved room) and End of day. Each visitor gets their own temporary uploads, rooms and staff colour, started from the rooms in `rooms/`. Try it here with `streamlit run cloud.py`. Upload staged clips only.
+
+Vercel runs it as a container (`Dockerfile.vercel`, a beta feature). **Deploy** from this folder: `npx vercel login`, then `npx vercel --prod`. `.vercelignore` limits the upload to what the app needs.
+
+Limits on Vercel's free plan:
+- Uploads are limited to **4 MB** (the demo clips can be picked from the list, whatever their size).
+- The connection is cut after **5 minutes**: the page then starts over, so analyse and review within that time.
+- A download or video can occasionally fail to load; press **Analyse video** again.
+- Analysing a 15 second clip takes about a minute and a half.
+
+Without these limits: Streamlit Community Cloud (share.streamlit.io, **Create app**, main file `cloud.py`, Python 3.12).
+
+## 3c. Backup: the replay site (any static host)
+If the app can't be hosted, there is also a **replay** of the demo
 clips: detection runs once on this computer, and the website plays each clip with what Live view shows at each
 moment. The page says so at the top: *"Replay of a recorded classroom session. Live mode runs on the centre's
 computer, see README."* Live mode is everything above (sections 2–2d, or `python dashboard/server.py`).
@@ -296,20 +310,7 @@ Only blurred video is written: **watch each clip through before publishing** and
 To change only zones, teachers, the page or sample data, without re-running detection:
 `python replay/build.py --site-only`.
 
-**Deploy** (commit `site/` first; `vercel.json` says to serve it as it is, with no build step):
-- **From GitHub (easiest for the team):** on vercel.com, **Add New → Project**, import this repository, leave the
-  settings as they are and **Deploy**. Every push to the branch redeploys it.
-- **From this computer:** `npx vercel login`, then `npx vercel --prod` in this folder. `.vercelignore` makes sure only
-  `site/` is uploaded: never `videos/`, `rooms/` or `.env`.
-
-Backup if Vercel is down: the same `site/` folder works on any static host (Netlify drop, GitHub Pages, a Hugging
-Face Space set to "Static"). Last resort: the Cloudflare tunnel to the real app on this computer.
-
-## 3c. Online demo: the app itself (Streamlit Community Cloud)
-
-`cloud.py` is the same app without Live view and the webcam: Clip review (with upload), Room setup (from a clip, a photo or a saved room) and End of day. Each visitor gets their own temporary uploads, rooms and staff colour, started from the rooms in `rooms/`. Try it here with `streamlit run cloud.py`.
-
-To deploy: sign in at share.streamlit.io with GitHub, choose **Create app**, pick this repo and branch `main`, set the main file to `cloud.py`, and under **Advanced settings** choose Python 3.12. The first analysis is slower while the pose model downloads. Upload staged clips only.
+The `site/` folder works on any static host (Netlify drop, GitHub Pages, a Hugging Face Space set to "Static").
 
 ## 4. Filming test clips
 - Camera high in a corner looking down, like real CCTV. Whole bodies in frame.
