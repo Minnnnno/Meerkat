@@ -12,12 +12,13 @@ from meerkat.analyze import analyze
 from meerkat.config import DEFAULTS, DETECTIONS
 from meerkat.pipeline import (clear_staff, get_raw, load_staff, room_zones_for, run_dir,
                                  save_staff_from)
-from meerkat import wrist
+from meerkat import hosting, wrist
 from meerkat.render import render
 from meerkat.rooms import list_rooms, room_for_clip
 
 st.set_page_config(page_title="Meerkat · Clip review", page_icon=ui.FAVICON, layout="wide")
-UPLOADS = Path("uploads"); UPLOADS.mkdir(exist_ok=True)
+WORK = hosting.workspace(st.session_state)      # online: this visitor's own folders
+UPLOADS = WORK.uploads; UPLOADS.mkdir(parents=True, exist_ok=True)
 VIDEOS = Path("videos"); VIDEOS.mkdir(exist_ok=True)
 UPLOAD_DETECTIONS = [k for k in DETECTIONS if k != "facedown"]   # face down is checked in Live view only
 ss = st.session_state
@@ -105,12 +106,13 @@ with st.sidebar:
     cfg["alert_threshold"] = alert_box.slider("Alert threshold (risk)", 30, 95, DEFAULTS["alert_threshold"], 5)
 
 # ------------------------------------------------------------ choose video
-st.html(ui.section_html("Choose a clip", "upload one, or pick from the videos/ folder"))
+st.html(ui.section_html("Choose a clip", "upload one, or pick " + ("a demo clip" if hosting.hosted()
+                                                            else "from the videos/ folder")))
 def match_room(key):
     """A clip was chosen: pick the room drawn for it (see rooms.room_for_clip), or None if there is none."""
     clip = ss.get(key)
     clip = getattr(clip, "name", clip)            # an upload, or a file name from the videos/ list
-    room = room_for_clip(clip) if clip and clip != "—" else None
+    room = room_for_clip(clip, WORK.rooms) if clip and clip != "—" else None
     ss.room_pick = room or "None"
 
 
@@ -120,9 +122,10 @@ with c1:
                           key="upload", on_change=match_room, args=("upload",))
 with c2:
     existing = sorted(p.name for p in VIDEOS.iterdir() if p.suffix.lower() in {".mp4", ".mov", ".avi", ".mkv", ".m4v"})
-    pick = st.selectbox("...or pick from the videos/ folder", ["—"] + existing,
+    pick = st.selectbox("...or pick a demo clip" if hosting.hosted() else "...or pick from the videos/ folder",
+                        ["—"] + existing,
                         key="video_pick", on_change=match_room, args=("video_pick",))
-    rooms = list_rooms()
+    rooms = list_rooms(WORK.rooms)
     if ss.get("room_pick") not in ["None"] + rooms:   # first visit, or the room was deleted
         ss.room_pick = "None"
     room_pick = st.selectbox("Room zones (named areas)", ["None"] + rooms, key="room_pick",
@@ -158,10 +161,10 @@ if go or redo:
     look.html(ui.lookout_html())                     # static card; only the bar below updates as frames go by
     bar = st.progress(0.0, "Starting...")
     try:
-        out = run_dir(ss.video, cfg)
+        out = run_dir(ss.video, cfg, WORK.runs)
         ss.raw = get_raw(ss.video, cfg, out, lambda f, m: bar.progress(min(f, 1.0), m))
-        room_zones = room_zones_for(ss.room)
-        ss.result = analyze(ss.raw, cfg, ss.overrides, staff=load_staff(), room_zones=room_zones)
+        room_zones = room_zones_for(ss.room, WORK.rooms)
+        ss.result = analyze(ss.raw, cfg, ss.overrides, staff=load_staff(WORK.staff), room_zones=room_zones)
         ss.result["room"], ss.result["room_zones"] = ss.room, room_zones
         if preset and "keep" in preset:
             ss.removed = {e["id"] for e in ss.result["events"] if not preset["keep"](e)}
@@ -274,14 +277,14 @@ with t_roles:
     s_a, s_b, s_c = st.columns([3, 2, 2])
     sid = s_a.selectbox("Which ID is staff?", sorted(roles, key=int), key="staff_id")
     if s_b.button("Use this shirt colour"):
-        if save_staff_from(ss.raw, rcfg, sid):
+        if save_staff_from(ss.raw, rcfg, sid, WORK.staff):
             st.info("Staff colour saved. Press **Re-run detection** at the top.")
         else:
             st.error("That person's shirt was never clearly visible. Pick someone else.")
-    if s_c.button("Clear staff colour", disabled=not load_staff()):
-        clear_staff()
+    if s_c.button("Clear staff colour", disabled=not load_staff(WORK.staff)):
+        clear_staff(WORK.staff)
         st.info("Cleared. Press **Re-run detection** at the top.")
-    st.caption("Staff colour is set." if load_staff() else "No staff colour set: roles are guessed from body size.")
+    st.caption("Staff colour is set." if load_staff(WORK.staff) else "No staff colour set: roles are guessed from body size.")
     st.divider()
     new = {}
     for tid, r in sorted(roles.items(), key=lambda kv: int(kv[0])):

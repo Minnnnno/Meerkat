@@ -1,4 +1,5 @@
 """Default settings. Every value can be changed from the app sidebar or the CLI."""
+import os
 
 DEFAULTS = {
     # --- Pose model ---
@@ -102,3 +103,8 @@ DEFAULTS = {
 # The types "detect" can switch on or off, with their labels. Face down is only checked in Live view.
 DETECTIONS = {"strike": "Strike", "push": "Push", "yank": "Yank", "shake": "Shake", "climb": "Climbing",
               "facedown": "Face down"}
+
+
+def hosted():
+    """True in the online demo (cloud.py), where visitors share a server and there is no camera."""
+    return os.environ.get("MEERKAT_HOSTED") == "1"

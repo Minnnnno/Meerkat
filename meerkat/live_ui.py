@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from html import escape
 
+from .config import hosted
 from .live import OUTSIDE, UNCLEAR, count_roles, zone_summary
 from .rooms import ZONE_KINDS, alert_settings
 
@@ -656,7 +657,8 @@ def empty_review_html():
 
 def safeguards_html():
     return _ui('<div class="sc-foot"><b>Safeguards:</b> flags are for human review only, never a verdict or automatic '
-               'report. Video is processed on this computer and faces are blurred. Cameras only in areas the school has disclosed; never '
+               'report. ' + ('Video is processed on the demo server' if hosted() else 'Video is processed on this computer')
+               + ' and faces are blurred. Cameras only in areas the school has disclosed; never '
                'toilets or changing areas. Test only with staged clips.</div>')
 
 
@@ -735,8 +737,9 @@ def lookout_html():
                f'<img src="{_img_src("meerkat-icon.svg")}" alt=""></div><span class="sc-ground"></span></div>'
                '<div><p class="sc-eyebrow">On lookout</p><div class="sc-lt">Watching the clip for you'
                '<span class="sc-dots"><i></i><i></i><i></i></span></div>'
-               '<div class="sc-muted">Finding each person and their pose, frame by frame. It all runs on this computer; '
-               'nothing is uploaded.</div></div></div>')
+               '<div class="sc-muted">Finding each person and their pose, frame by frame. '
+               + ('It runs on the demo server.' if hosted() else 'It all runs on this computer; nothing is uploaded.')
+               + '</div></div></div>')
 
 
 # What the review choice under each event card shows (the stored values stay the same).

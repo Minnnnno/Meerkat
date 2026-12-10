@@ -526,7 +526,7 @@
     if (select) cam.room = select;
     if (!cam.rooms.some((x) => x.name === cam.room)) cam.room = cam.rooms.length ? cam.rooms[0].name : "";
     const sel = $("#c-room"); if (!sel) return;
-    sel.innerHTML = cam.rooms.length ? cam.rooms.map((x) => `<option ${x.name === cam.room ? "selected" : ""}>${esc(x.name)}</option>`).join("")
+    sel.innerHTML = cam.rooms.length ? cam.rooms.map((x) => `<option value="${esc(x.name)}" ${x.name === cam.room ? "selected" : ""}>${esc(x.name)}</option>`).join("")
       : `<option value="">No rooms yet: press New room</option>`;
     $("#c-clips").innerHTML = ["0", ...cam.clips].map((c) => `<option value="${esc(c)}">`).join("");
     fillSource();

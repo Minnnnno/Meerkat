@@ -8,7 +8,7 @@ from .analyze import analyze, build_tracks
 from .config import DEFAULTS
 from .extract import add_colours, extract
 from .render import render
-from .rooms import load_room
+from .rooms import ROOMS_DIR, load_room
 
 STAFF_FILE = Path("staff_colour.json")   # one uniform colour list per camera setup
 EXTRACT_KEYS = ("model", "conf", "imgsz", "frame_stride", "max_seconds")
@@ -49,25 +49,26 @@ def get_raw(video_path, cfg, out_dir, progress=None):
     return raw
 
 
-def load_staff():
-    return json.loads(STAFF_FILE.read_text()) if STAFF_FILE.exists() else []
+def load_staff(path=None):
+    path = path or STAFF_FILE
+    return json.loads(path.read_text()) if path.exists() else []
 
 
-def save_staff_from(raw, cfg, track_id):
+def save_staff_from(raw, cfg, track_id, path=None):
     """Remember this person's shirt colour as the staff uniform. False if the shirt was never visible."""
     col = build_tracks(raw, cfg)[1].get(int(track_id), {}).get("col")
     if col:
-        STAFF_FILE.write_text(json.dumps([col]))
+        (path or STAFF_FILE).write_text(json.dumps([col]))
     return bool(col)
 
 
-def clear_staff():
-    STAFF_FILE.unlink(missing_ok=True)
+def clear_staff(path=None):
+    (path or STAFF_FILE).unlink(missing_ok=True)
 
 
-def room_zones_for(room):
+def room_zones_for(room, root=ROOMS_DIR):
     """Named zones of a saved room, or [] (no room chosen / room not found)."""
-    data = load_room(room) if room else None
+    data = load_room(room, root) if room else None
     return data["zones"] if data else []
 
 
